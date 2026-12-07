@@ -1,0 +1,67 @@
+import vuetify, { transformAssetUrls } from 'vite-plugin-vuetify'
+
+// ZALEKO : interface (Vue 3 + Vuetify) et API Node (Nitro, dossier server/) dans un seul projet.
+// Sur Vercel, Nitro détecte automatiquement la cible : un seul déploiement.
+export default defineNuxtConfig({
+  compatibilityDate: '2025-07-15',
+
+  // Application authentifiée : rendu côté navigateur (SPA). L'API reste côté serveur.
+  ssr: false,
+
+  app: {
+    head: {
+      htmlAttrs: { lang: 'fr' },
+      title: 'ZALEKO',
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'theme-color', content: '#0B6E4F' },
+        { name: 'description', content: 'ZALEKO — communiquer, collaborer, avancer ensemble.' },
+      ],
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+    },
+  },
+
+  css: [
+    '@fontsource-variable/inter',
+    '@fontsource-variable/sora',
+    '~/assets/styles/main.scss',
+  ],
+
+  build: { transpile: ['vuetify'] },
+
+  vite: {
+    // configFile est relatif au dossier source (app/).
+    plugins: [vuetify({ autoImport: true, styles: { configFile: 'assets/styles/vuetify-settings.scss' } })],
+    vue: { template: { transformAssetUrls } },
+  },
+
+  runtimeConfig: {
+    // Fournie par la variable d'environnement NUXT_DATABASE_URL (jamais dans le code).
+    databaseUrl: '',
+    // NUXT_PUBLIC_ORIGIN : origine autorisée pour les requêtes modifiantes (vide = hôte de la requête).
+    public: { origin: '' },
+    // NUXT_PWNED_CHECK=false désactive le contrôle des fuites (HIBP) ; NUXT_REGISTER_PER_HOUR : inscriptions / IP / heure.
+    pwnedCheck: true,
+    registerPerHour: 10,
+  },
+
+  // En-têtes de sécurité (anti-clickjacking, pas de sniffing MIME, référent minimal, HTTPS strict).
+  routeRules: {
+    '/**': {
+      headers: {
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(), payment=()',
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+      },
+    },
+    '/api/**': { headers: { 'Cache-Control': 'no-store' } },
+  },
+
+  typescript: { strict: true },
+
+  devtools: { enabled: false },
+})

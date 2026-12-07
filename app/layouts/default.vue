@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import {
+  mdiChatOutline, mdiChat, mdiCogOutline, mdiCog, mdiHomeOutline, mdiHome,
+  mdiWeatherNight, mdiWhiteBalanceSunny, mdiLogout, mdiCheck, mdiUnfoldMoreHorizontal,
+  mdiWifiOff, mdiPlus, mdiAccountGroupOutline,
+} from '@mdi/js'
+import { useDisplay, useTheme } from 'vuetify'
+
+const session = useSession()
+const convs = useConversations()
+const theme = useTheme()
+const { mobile } = useDisplay()
+const online = useOnline()
+const route = useRoute()
+
+// Seuls les modules réellement implémentés apparaissent dans la navigation.
+const nav = computed(() => [
+  { to: '/', label: 'Accueil', icon: mdiHomeOutline, active: mdiHome, exact: true, badge: 0 },
+  { to: '/discussions', label: 'Discussions', icon: mdiChatOutline, active: mdiChat, exact: false, badge: convs.totalUnread.value },
+  { to: '/parametres', label: 'Paramètres', icon: mdiCogOutline, active: mdiCog, exact: false, badge: 0 },
+])
+const isActive = (item: { to: string, exact: boolean }) => (item.exact ? route.path === item.to : route.path.startsWith(item.to))
+
+const isDark = computed(() => theme.global.current.value.dark)
+function toggleTheme() {
+  const next = isDark.value ? 'zalekoLight' : 'zalekoDark'
+  theme.global.name.value = next
+  localStorage.setItem('zk-theme', next)
+}
+
+// Masquer la barre du bas dans un fil de discussion ouvert sur mobile (place pour le clavier).
+const inThread = computed(() => /^\/discussions\/[^/]+/.test(route.path))
+
+const newOrgDialog = ref(false)
+
+function switchOrg(id: string) {
+  if (id === session.currentOrg.value?.id) return
+  session.selectOrg(id)
+  convs.refresh()
+  if (route.path.startsWith('/discussions/')) navigateTo('/discussions')
+}
+
+// Liste des conversations : rafraîchie régulièrement pour les badges non lus.
+onMounted(() => convs.refresh())
+usePolling(() => convs.refresh(), 8000)
+</script>
+
+<template>
+  <!-- Rail latéral (ordinateur, tablette) -->
+  <v-navigation-drawer v-if="!mobile" permanent :width="84" class="zk-rail" border="0">
+    <div class="zk-rail__inner">
+      <NuxtLink to="/" class="zk-rail__logo" aria-label="Accueil ZALEKO">
+        <AppLogo :size="40" />
+      </NuxtLink>
+      <nav class="zk-rail__nav" aria-label="Navigation principale">
+        <NuxtLink
+          v-for="item in nav" :key="item.to" :to="item.to"
+          class="zk-rail__item" :class="{ 'is-active': isActive(item) }"
+          :aria-current="isActive(item) ? 'page' : undefined"
+        >
+          <span class="zk-rail__pill">
+            <v-badge :model-value="item.badge > 0" :content="item.badge > 99 ? '99+' : item.badge" color="secondary" floating>
+              <v-icon :icon="isActive(item) ? item.active : item.icon" size="22" />
+            </v-badge>
+          </span>
+          <span class="zk-rail__label">{{ item.label }}</span>
+        </NuxtLink>
+      </nav>
+      <v-spacer />
+      <v-tooltip :text="isDark ? 'Thème clair' : 'Thème sombre'" location="end">
+        <template #activator="{ props }">
+          <v-btn v-bind="props" :icon="isDark ? mdiWhiteBalanceSunny : mdiWeatherNight" variant="text" size="small" class="mb-2" :aria-label="isDark ? 'Activer le thème clair' : 'Activer le thème sombre'" @click="toggleTheme" />
+        </template>
+      </v-tooltip>
+    </div>
+  </v-navigation-drawer>
+
+  <!-- Barre supérieure -->
+  <v-app-bar v-if="!(mobile && inThread)" flat height="64" class="zk-topbar">
+    <div class="zk-topbar__inner">
+      <AppLogo v-if="mobile" :size="32" class="mr-2" />
+
+      <!-- Sélecteur d'organisation -->
+      <v-menu location="bottom start" :close-on-content-click="true">
+        <template #activator="{ props }">
+          <button v-bind="props" class="zk-org" type="button" aria-label="Changer d'organisation">
+            <span class="zk-org__badge">{{ initials(session.currentOrg.value?.name ?? '?') }}</span>
+            <span class="zk-org__text">
+              <span class="zk-org__name">{{ session.currentOrg.value?.name }}</span>
+              <span class="zk-org__meta">{{ session.currentOrg.value?.memberCount }} membre{{ (session.currentOrg.value?.memberCount ?? 0) > 1 ? 's' : '' }}</span>
+            </span>
+            <v-icon :icon="mdiUnfoldMoreHorizontal" size="18" class="zk-subtle" />
+          </button>
+        </template>
+        <v-card min-width="280" class="pa-2">
+          <div class="zk-eyebrow px-3 pt-2 pb-1">Organisations</div>
+          <v-list density="compact" nav class="pa-0">
+            <v-list-item v-for="o in session.orgs.value" :key="o.id" :title="o.name" :subtitle="o.kind === 'personal' ? 'Espace personnel' : `${o.memberCount} membres`" @click="switchOrg(o.id)">
+              <template #prepend>
+                <span class="zk-org__badge zk-org__badge--sm mr-3">{{ initials(o.name) }}</span>
+              </template>
+              <template #append>
+                <v-icon v-if="o.id === session.currentOrg.value?.id" :icon="mdiCheck" color="primary" size="18" />
+              </template>
+            </v-list-item>
+          </v-list>
+          <v-divider class="my-2" />
+          <v-list density="compact" nav class="pa-0">
+            <v-list-item :prepend-icon="mdiPlus" title="Créer une organisation" @click="newOrgDialog = true" />
+            <v-list-item :prepend-icon="mdiAccountGroupOutline" title="Gérer les membres" to="/parametres?onglet=organisation" />
+          </v-list>
+        </v-card>
+      </v-menu>
+
+      <v-spacer />
+
+      <v-chip v-if="!online" color="warning" variant="tonal" size="small" :prepend-icon="mdiWifiOff" class="mr-3">Hors ligne</v-chip>
+
+      <v-btn v-if="mobile" :icon="isDark ? mdiWhiteBalanceSunny : mdiWeatherNight" variant="text" size="small" :aria-label="isDark ? 'Activer le thème clair' : 'Activer le thème sombre'" @click="toggleTheme" />
+
+      <!-- Menu du profil -->
+      <v-menu location="bottom end">
+        <template #activator="{ props }">
+          <button v-bind="props" type="button" class="zk-profile" aria-label="Menu du profil">
+            <UserAvatar :id="session.user.value?.id" :name="session.user.value?.displayName ?? '?'" :size="36" />
+          </button>
+        </template>
+        <v-card min-width="260" class="pa-2">
+          <div class="d-flex align-center ga-3 pa-3">
+            <UserAvatar :id="session.user.value?.id" :name="session.user.value?.displayName ?? '?'" :size="40" />
+            <div class="text-truncate">
+              <div class="font-weight-semibold text-truncate">{{ session.user.value?.displayName }}</div>
+              <div class="text-caption zk-muted text-truncate">{{ session.user.value?.email }}</div>
+            </div>
+          </div>
+          <v-divider class="my-1" />
+          <v-list density="compact" nav class="pa-0">
+            <v-list-item :prepend-icon="mdiCogOutline" title="Paramètres" to="/parametres" />
+            <v-list-item :prepend-icon="mdiLogout" title="Se déconnecter" base-color="error" @click="session.logout()" />
+          </v-list>
+        </v-card>
+      </v-menu>
+    </div>
+  </v-app-bar>
+
+  <v-main class="zk-main">
+    <v-alert v-if="!online" type="warning" density="compact" class="zk-offline" :icon="mdiWifiOff" rounded="0">
+      Connexion perdue. Vos messages en attente partiront dès le retour du réseau.
+    </v-alert>
+    <slot />
+  </v-main>
+
+  <!-- Navigation basse (mobile) -->
+  <v-bottom-navigation v-if="mobile && !inThread" grow :height="64" color="primary" class="zk-bottom" border="t" elevation="0">
+    <v-btn v-for="item in nav" :key="item.to" :to="item.to" :exact="item.exact" :value="item.to" :aria-label="item.label">
+      <v-badge :model-value="item.badge > 0" :content="item.badge > 99 ? '99+' : item.badge" color="secondary" floating>
+        <v-icon :icon="isActive(item) ? item.active : item.icon" />
+      </v-badge>
+      <span>{{ item.label }}</span>
+    </v-btn>
+  </v-bottom-navigation>
+
+  <NewOrgDialog v-model="newOrgDialog" />
+</template>
+
+<style scoped lang="scss">
+.zk-rail {
+  background: rgb(var(--v-theme-background)) !important;
+  border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+
+  &__inner {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0;
+  }
+  &__logo {
+    display: grid;
+    place-items: center;
+    height: 40px;
+    margin: 0 0 24px;
+    border-radius: 12px;
+  }
+  &__nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    align-items: center;
+  }
+  &__item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 72px;
+    padding: 4px 0;
+    text-decoration: none;
+    color: rgba(var(--v-theme-on-surface), 0.68);
+    border-radius: 12px;
+    &:hover .zk-rail__pill { background: rgba(var(--v-theme-on-surface), 0.06); }
+    &.is-active {
+      color: rgb(var(--v-theme-on-surface));
+      .zk-rail__pill {
+        background: rgba(var(--v-theme-primary), 0.14);
+        color: rgb(var(--v-theme-primary));
+      }
+      .zk-rail__label { font-weight: 600; }
+    }
+  }
+  &__pill {
+    width: 52px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 16px;
+    transition: background-color 160ms var(--zk-ease);
+  }
+  &__label {
+    font-size: 0.7rem;
+    letter-spacing: 0.01em;
+  }
+}
+
+.zk-topbar {
+  background: rgba(var(--v-theme-background), 0.86) !important;
+  backdrop-filter: saturate(160%) blur(12px);
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  &__inner {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 0 16px 0 20px;
+    gap: 4px;
+    min-width: 0;
+    @media (max-width: 959px) { padding: 0 8px 0 12px; }
+  }
+}
+
+.zk-org {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 12px;
+  max-width: 320px;
+  min-width: 0;
+  flex: 0 1 auto;
+  text-align: left;
+  transition: background-color 160ms var(--zk-ease);
+  &:hover { background: rgba(var(--v-theme-on-surface), 0.05); }
+  &__badge {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 0.8rem;
+    color: rgb(var(--v-theme-on-secondary));
+    background: rgb(var(--v-theme-secondary));
+    &--sm { width: 28px; height: 28px; border-radius: 8px; font-size: 0.7rem; }
+  }
+  &__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  &__name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  &__meta { font-size: 0.72rem; color: rgba(var(--v-theme-on-surface), 0.55); }
+}
+
+.zk-profile {
+  border-radius: 50%;
+  margin-left: 6px;
+}
+
+.zk-main {
+  min-height: 100dvh;
+}
+
+.zk-offline {
+  position: sticky;
+  top: 64px;
+  z-index: 5;
+}
+
+.zk-bottom {
+  background: rgb(var(--v-theme-surface)) !important;
+  padding-bottom: env(safe-area-inset-bottom);
+  :deep(.v-btn) { font-size: 0.7rem; letter-spacing: 0; }
+}
+</style>

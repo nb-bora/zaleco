@@ -41,3 +41,12 @@ public/mockServiceWorker.js
 # Env files
 .env*
 !.env.example
+
+# Nuxt / Vercel / secrets
+.nuxt
+.output
+.data
+.vercel
+.env
+.env.*
+!.env.example

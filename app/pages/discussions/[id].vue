@@ -1,0 +1,523 @@
+<script setup lang="ts">
+import {
+  mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
+  mdiArrowDown, mdiLockOpenVariantOutline, mdiChatOutline, mdiMessageAlertOutline,
+} from '@mdi/js'
+import { useDisplay } from 'vuetify'
+
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string }
+interface Outgoing { clientMsgId: string, body: string, createdAt: string, status: 'sending' | 'failed', error?: string }
+interface Page { messages: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number }
+
+const route = useRoute()
+const session = useSession()
+const convs = useConversations()
+const { mobile } = useDisplay()
+const online = useOnline()
+
+const convId = route.params.id as string
+const orgId = session.currentOrg.value?.id
+const base = `/api/orgs/${orgId}/conversations/${convId}`
+
+const conv = computed(() => convs.list.value.find(c => c.id === convId) ?? null)
+const title = computed(() => (conv.value ? convs.titleOf(conv.value) : ''))
+const me = computed(() => session.user.value?.id)
+
+useHead({ title: computed(() => `${title.value || 'Discussion'} · ZALEKO`) })
+
+// ---------------------------------------------------------------- état
+const messages = ref<Msg[]>([])
+const outbox = ref<Outgoing[]>([])
+const state = ref<'loading' | 'ready' | 'notfound' | 'error'>('loading')
+const loadError = ref<string | null>(null)
+const hasMore = ref(false)
+const loadingOlder = ref(false)
+const unreadMarker = ref<number | null>(null) // seq du premier message non lu à l'ouverture
+const syncError = ref(false)
+
+const scroller = ref<HTMLElement | null>(null)
+const atBottom = ref(true)
+const newBelow = ref(0)
+
+const lastSeq = computed(() => messages.value.at(-1)?.seq ?? 0)
+
+function merge(incoming: Msg[]) {
+  if (!incoming.length) return 0
+  const known = new Set(messages.value.map(m => m.seq))
+  const fresh = incoming.filter(m => !known.has(m.seq))
+  if (!fresh.length) return 0
+  messages.value = [...messages.value, ...fresh].sort((a, b) => a.seq - b.seq)
+  // Un message confirmé par le serveur remplace sa version « en attente ».
+  const confirmed = new Set(fresh.filter(m => m.senderId === me.value).map(m => m.clientMsgId))
+  if (confirmed.size) outbox.value = outbox.value.filter(o => !confirmed.has(o.clientMsgId))
+  return fresh.filter(m => m.senderId !== me.value).length
+}
+
+// ---------------------------------------------------------------- chargement
+async function loadInitial() {
+  state.value = 'loading'
+  try {
+    const page = await api<Page>(`${base}/messages?limit=50`)
+    messages.value = page.messages
+    hasMore.value = page.hasMore
+    const firstUnread = page.messages.find(m => m.seq > page.lastReadSeq && m.senderId !== me.value)
+    unreadMarker.value = firstUnread?.seq ?? null
+    state.value = 'ready'
+    await nextTick()
+    if (unreadMarker.value) document.getElementById(`m-${unreadMarker.value}`)?.scrollIntoView({ block: 'center' })
+    else scrollToBottom(false)
+    markRead()
+  } catch (e) {
+    if (statusOf(e) === 404) state.value = 'notfound'
+    else {
+      loadError.value = errorMessage(e)
+      state.value = 'error'
+    }
+  }
+}
+
+async function loadOlder() {
+  if (loadingOlder.value || !hasMore.value || !messages.value.length) return
+  loadingOlder.value = true
+  const el = scroller.value
+  const before = el ? el.scrollHeight - el.scrollTop : 0
+  try {
+    const page = await api<Page>(`${base}/messages?before=${messages.value[0]!.seq}&limit=50`)
+    messages.value = [...page.messages, ...messages.value]
+    hasMore.value = page.hasMore
+    await nextTick()
+    if (el) el.scrollTop = el.scrollHeight - before // conserve la position de lecture
+  } catch {
+    /* bouton toujours disponible pour réessayer */
+  } finally {
+    loadingOlder.value = false
+  }
+}
+
+// Synchronisation : tout ce qui suit le dernier seq connu (rattrape aussi après une coupure).
+let syncing = false
+async function sync() {
+  if (state.value !== 'ready' || syncing) return
+  syncing = true
+  try {
+    let more = true
+    while (more) {
+      const page = await api<Page>(`${base}/messages?after=${lastSeq.value}&limit=200`)
+      const wasAtBottom = atBottom.value
+      const added = merge(page.messages)
+      more = page.hasMore
+      if (added || page.messages.length) {
+        await nextTick()
+        if (wasAtBottom) scrollToBottom(true)
+        else newBelow.value += added
+      }
+    }
+    syncError.value = false
+    markRead()
+  } catch {
+    syncError.value = true
+  } finally {
+    syncing = false
+  }
+}
+
+// ---------------------------------------------------------------- envoi (idempotent)
+async function deliver(o: Outgoing) {
+  o.status = 'sending'
+  o.error = undefined
+  try {
+    const res = await api<{ message: Msg }>(`${base}/messages`, { method: 'POST', body: { clientMsgId: o.clientMsgId, body: o.body } })
+    merge([res.message])
+    convs.markReadLocally(convId, res.message.seq)
+    if (conv.value) conv.value.last = { body: res.message.body, senderId: res.message.senderId, at: res.message.createdAt }
+    await nextTick()
+    scrollToBottom(true)
+  } catch (e) {
+    const status = statusOf(e)
+    o.status = 'failed'
+    o.error = status && status < 500 ? errorMessage(e) : undefined
+  }
+}
+
+function send(body: string) {
+  const o = reactive<Outgoing>({ clientMsgId: uuidv4(), body, createdAt: new Date().toISOString(), status: 'sending' })
+  outbox.value.push(o)
+  nextTick(() => scrollToBottom(true))
+  deliver(o)
+}
+
+// Retour du réseau : on renvoie les échecs avec le MÊME clientMsgId (aucun doublon possible).
+watch(online, (up) => {
+  if (up) outbox.value.filter(o => o.status === 'failed' && !o.error).forEach(deliver)
+})
+
+function discard(o: Outgoing) {
+  outbox.value = outbox.value.filter(x => x !== o)
+}
+
+// ---------------------------------------------------------------- lecture et défilement
+let readTimer: ReturnType<typeof setTimeout> | undefined
+let lastReported = 0
+function markRead() {
+  clearTimeout(readTimer)
+  readTimer = setTimeout(async () => {
+    const seq = lastSeq.value
+    if (!seq || seq <= lastReported || document.visibilityState !== 'visible' || !atBottom.value) return
+    lastReported = seq
+    convs.markReadLocally(convId, seq)
+    await api(`${base}/read`, { method: 'POST', body: { seq } }).catch(() => (lastReported = 0))
+  }, 400)
+}
+
+function onScroll() {
+  const el = scroller.value
+  if (!el) return
+  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  if (atBottom.value) {
+    newBelow.value = 0
+    markRead()
+  }
+  if (el.scrollTop < 120) loadOlder()
+}
+
+function scrollToBottom(smooth: boolean) {
+  const el = scroller.value
+  if (!el) return
+  el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  newBelow.value = 0
+}
+
+// ---------------------------------------------------------------- présentation
+interface Row { type: 'day', key: string, label: string }
+interface MsgRow { type: 'msg', key: string, m: Msg, mine: boolean, first: boolean, last: boolean, unreadStart: boolean }
+
+const GROUP_GAP = 5 * 60_000
+const rows = computed<(Row | MsgRow)[]>(() => {
+  const out: (Row | MsgRow)[] = []
+  const list = messages.value
+  list.forEach((m, i) => {
+    const prev = list[i - 1]
+    const next = list[i + 1]
+    if (!prev || !sameDay(prev.createdAt, m.createdAt))
+      out.push({ type: 'day', key: `d-${m.seq}`, label: formatDayLabel(m.createdAt) })
+    const unreadStart = unreadMarker.value === m.seq
+    const joinsPrev = prev && prev.senderId === m.senderId && sameDay(prev.createdAt, m.createdAt)
+      && +new Date(m.createdAt) - +new Date(prev.createdAt) < GROUP_GAP && !unreadStart
+    const joinsNext = next && next.senderId === m.senderId && sameDay(next.createdAt, m.createdAt)
+      && +new Date(next.createdAt) - +new Date(m.createdAt) < GROUP_GAP && unreadMarker.value !== next.seq
+    out.push({ type: 'msg', key: `m-${m.seq}`, m, mine: m.senderId === me.value, first: !joinsPrev, last: !joinsNext, unreadStart })
+  })
+  return out
+})
+
+const isGroup = computed(() => conv.value?.kind === 'group')
+const subtitle = computed(() => {
+  if (!conv.value) return ''
+  if (conv.value.kind === 'group') return conv.value.members.map(m => (m.id === me.value ? 'vous' : m.displayName.split(/\s+/)[0])).join(', ')
+  return 'Message privé'
+})
+
+onMounted(loadInitial)
+usePolling(sync, 2500)
+onBeforeUnmount(() => clearTimeout(readTimer))
+</script>
+
+<template>
+  <div class="zk-thread">
+    <!-- En-tête -->
+    <header class="zk-thread__head">
+      <v-btn v-if="mobile" :icon="mdiArrowLeft" variant="text" :active="false" to="/discussions" aria-label="Retour aux discussions" class="ml-n2" />
+      <template v-if="conv">
+        <UserAvatar v-if="conv.kind === 'direct'" :id="convs.peerOf(conv)?.id" :name="title" :size="40" />
+        <v-avatar v-else size="40" color="secondary" variant="tonal"><v-icon :icon="mdiAccountGroup" /></v-avatar>
+        <div class="zk-thread__title">
+          <div class="zk-thread__name">{{ title }}</div>
+          <div class="zk-thread__sub">{{ subtitle }}</div>
+        </div>
+      </template>
+      <v-skeleton-loader v-else type="list-item-avatar" class="flex-1-1 bg-transparent" />
+      <v-spacer />
+      <!-- Transparence : jamais présenté comme chiffré de bout en bout tant que ce n'est pas le cas. -->
+      <v-tooltip max-width="300" location="bottom end">
+        <template #activator="{ props }">
+          <v-chip v-bind="props" size="small" variant="tonal" :prepend-icon="mdiLockOpenVariantOutline" class="zk-thread__e2ee">
+            {{ mobile ? 'Non E2EE' : 'Non chiffré de bout en bout' }}
+          </v-chip>
+        </template>
+        Les messages sont protégés pendant le transport (HTTPS) et isolés par organisation, mais le serveur peut les lire.
+        Le chiffrement de bout en bout est en préparation.
+      </v-tooltip>
+    </header>
+
+    <!-- Fil -->
+    <div ref="scroller" class="zk-thread__scroll" role="log" aria-live="polite" aria-label="Messages" @scroll.passive="onScroll">
+      <div v-if="state === 'loading'" class="zk-thread__inner">
+        <div v-for="i in 6" :key="i" class="zk-skel" :class="{ 'zk-skel--mine': i % 3 === 0 }">
+          <v-skeleton-loader type="text" :width="120 + (i * 37) % 160" class="bg-transparent" />
+        </div>
+      </div>
+
+      <div v-else-if="state === 'notfound'" class="zk-thread__center">
+        <EmptyState :icon="mdiMessageAlertOutline" title="Conversation introuvable" text="Elle n'existe pas, ou vous n'en faites pas partie dans cette organisation.">
+          <v-btn variant="tonal" to="/discussions">Retour aux discussions</v-btn>
+        </EmptyState>
+      </div>
+
+      <div v-else-if="state === 'error'" class="zk-thread__center">
+        <EmptyState :icon="mdiAlertCircle" tone="error" title="Chargement impossible" :text="loadError ?? undefined">
+          <v-btn variant="tonal" :prepend-icon="mdiRefresh" @click="loadInitial">Réessayer</v-btn>
+        </EmptyState>
+      </div>
+
+      <div v-else class="zk-thread__inner">
+        <div v-if="hasMore" class="text-center py-2">
+          <v-btn variant="text" size="small" :loading="loadingOlder" @click="loadOlder">Messages précédents</v-btn>
+        </div>
+        <div v-else-if="messages.length" class="zk-thread__start">
+          <span>Début de la conversation</span>
+        </div>
+
+        <div v-if="!messages.length && !outbox.length" class="zk-thread__center py-12">
+          <EmptyState :icon="mdiChatOutline" :title="`Dites bonjour${conv && conv.kind === 'direct' ? ` à ${title.split(/\s+/)[0]}` : ''} 👋`" text="Votre premier message ouvrira la conversation." />
+        </div>
+
+        <template v-for="r in rows" :key="r.key">
+          <div v-if="r.type === 'day'" class="zk-day"><span>{{ r.label }}</span></div>
+          <template v-else>
+            <div v-if="r.unreadStart" class="zk-unread"><span>Nouveaux messages</span></div>
+            <div :id="`m-${r.m.seq}`" class="zk-msg" :class="{ 'is-mine': r.mine, 'is-first': r.first, 'is-last': r.last }">
+              <div v-if="isGroup && !r.mine" class="zk-msg__avatar">
+                <UserAvatar v-if="r.last" :id="r.m.senderId" :name="r.m.senderName" :size="30" />
+              </div>
+              <div class="zk-msg__bubble">
+                <div v-if="isGroup && !r.mine && r.first" class="zk-msg__sender">{{ r.m.senderName }}</div>
+                <span class="zk-msg__text">{{ r.m.body }}</span>
+                <span class="zk-msg__meta">
+                  <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
+                  <v-icon v-if="r.mine" :icon="mdiCheck" size="13" aria-label="Envoyé" />
+                </span>
+              </div>
+            </div>
+          </template>
+        </template>
+
+        <!-- Messages en attente / en échec -->
+        <div v-for="o in outbox" :key="o.clientMsgId" class="zk-msg is-mine is-first is-last" :class="{ 'is-failed': o.status === 'failed' }">
+          <div class="zk-msg__bubble">
+            <span class="zk-msg__text">{{ o.body }}</span>
+            <span class="zk-msg__meta">
+              <template v-if="o.status === 'sending'">
+                <v-icon :icon="mdiClockOutline" size="13" aria-label="Envoi en cours" /> Envoi…
+              </template>
+              <template v-else>
+                <v-icon :icon="mdiAlertCircle" size="13" /> Non envoyé
+              </template>
+            </span>
+          </div>
+          <div v-if="o.status === 'failed'" class="zk-msg__failed">
+            <span v-if="o.error">{{ o.error }}</span>
+            <span v-else-if="!online">Partira au retour du réseau</span>
+            <button type="button" @click="deliver(o)">Réessayer</button>
+            <button type="button" class="is-muted" @click="discard(o)">Supprimer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <v-fade-transition>
+      <v-btn
+        v-if="!atBottom && state === 'ready'" class="zk-thread__jump" icon color="surface" elevation="3"
+        size="small" aria-label="Aller aux derniers messages" @click="scrollToBottom(true)"
+      >
+        <v-badge v-if="newBelow" :content="newBelow" color="primary" floating><v-icon :icon="mdiArrowDown" /></v-badge>
+        <v-icon v-else :icon="mdiArrowDown" />
+      </v-btn>
+    </v-fade-transition>
+
+    <div v-if="syncError && online" class="zk-thread__sync" role="status">Synchronisation interrompue, nouvel essai automatique…</div>
+
+    <MessageComposer v-if="state === 'ready'" :placeholder="conv ? `Message à ${title}` : undefined" @send="send" />
+  </div>
+</template>
+
+<style scoped lang="scss">
+.zk-thread {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgb(var(--v-theme-background));
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 68px;
+    padding: 10px 16px 10px 20px;
+    border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+    background: rgb(var(--v-theme-surface));
+    @media (max-width: 959px) { padding: 8px 12px calc(8px) 8px; padding-top: max(8px, env(safe-area-inset-top)); }
+  }
+  &__title { min-width: 0; }
+  &__name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  &__sub { font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  &__e2ee { flex: none; color: rgba(var(--v-theme-on-surface), 0.7) !important; }
+
+  &__scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  &__inner {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 16px clamp(12px, 3vw, 32px) 24px;
+  }
+  &__center {
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+  &__start {
+    text-align: center;
+    padding: 8px 0 4px;
+    font-size: 0.75rem;
+    color: rgba(var(--v-theme-on-surface), 0.45);
+  }
+  &__jump {
+    position: absolute;
+    right: 24px;
+    bottom: 88px;
+  }
+  &__sync {
+    text-align: center;
+    font-size: 0.75rem;
+    padding: 4px;
+    color: rgb(var(--v-theme-warning));
+    background: rgba(var(--v-theme-warning), 0.1);
+  }
+}
+
+.zk-day, .zk-unread {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 10px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  &::before, &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: rgba(var(--v-border-color), var(--v-border-opacity));
+  }
+}
+.zk-day {
+  justify-content: center;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  span {
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgb(var(--v-theme-surface));
+    border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  }
+}
+.zk-unread {
+  color: rgb(var(--v-theme-accent));
+  &::before, &::after { background: rgba(var(--v-theme-accent), 0.45); }
+}
+
+.zk-msg {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+  &.is-first { margin-top: 10px; }
+
+  &__avatar { width: 30px; flex: none; }
+
+  &__bubble {
+    position: relative;
+    max-width: min(76%, 620px);
+    padding: 7px 12px 6px;
+    border-radius: 18px;
+    background: rgb(var(--v-theme-bubble-other));
+    color: rgb(var(--v-theme-on-bubble-other));
+    box-shadow: var(--zk-shadow-1);
+    @media (max-width: 599px) { max-width: 86%; }
+  }
+  &:not(.is-mine) &__bubble {
+    border: 1px solid rgba(var(--v-border-color), 0.06);
+  }
+  // Coins « collés » pour les messages consécutifs du même auteur.
+  &:not(.is-mine):not(.is-first) &__bubble { border-top-left-radius: 6px; }
+  &:not(.is-mine):not(.is-last) &__bubble { border-bottom-left-radius: 6px; }
+  &:not(.is-mine).is-last &__bubble { border-bottom-left-radius: 6px; }
+
+  &.is-mine {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  &.is-mine &__bubble {
+    background: rgb(var(--v-theme-bubble-mine));
+    color: rgb(var(--v-theme-on-bubble-mine));
+    box-shadow: none;
+  }
+  &.is-mine:not(.is-first) &__bubble { border-top-right-radius: 6px; }
+  &.is-mine:not(.is-last) &__bubble { border-bottom-right-radius: 6px; }
+  &.is-mine.is-last &__bubble { border-bottom-right-radius: 6px; }
+
+  &.is-failed &__bubble {
+    background: rgba(var(--v-theme-error), 0.12);
+    color: rgb(var(--v-theme-on-surface));
+    outline: 1px solid rgba(var(--v-theme-error), 0.4);
+  }
+
+  &__sender {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: rgb(var(--v-theme-primary));
+    margin-bottom: 1px;
+  }
+  &__text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.94rem;
+    line-height: 1.42;
+  }
+  // Horodatage flottant en fin de bulle, à la manière des messageries mobiles.
+  &__meta {
+    float: right;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin: 6px 0 -4px 10px;
+    font-size: 0.68rem;
+    opacity: 0.68;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  &__failed {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: rgb(var(--v-theme-error));
+    button {
+      font-weight: 600;
+      color: rgb(var(--v-theme-primary));
+      &.is-muted { color: rgba(var(--v-theme-on-surface), 0.55); }
+      &:hover { text-decoration: underline; }
+    }
+  }
+}
+
+.zk-skel {
+  display: flex;
+  margin: 12px 0;
+  &--mine { justify-content: flex-end; }
+}
+</style>
