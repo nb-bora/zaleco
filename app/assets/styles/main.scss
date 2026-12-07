@@ -1,0 +1,93 @@
+@use 'auth';
+// ZALEKO — styles globaux.
+// Palette : vert forêt (confiance, croissance), ocre (chaleur, terre), terracotta (alerte douce).
+// Les couleurs de thème viennent de Vuetify (variables --v-theme-*), voir plugins/vuetify.ts.
+
+:root {
+  --zk-font-display: 'Sora Variable', 'Sora', 'Inter Variable', system-ui, sans-serif;
+  --zk-radius-sm: 8px;
+  --zk-radius: 12px;
+  --zk-radius-lg: 18px;
+  --zk-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --zk-rail: 84px;
+  --zk-shadow-1: 0 1px 2px rgb(20 24 31 / 6%), 0 1px 1px rgb(20 24 31 / 4%);
+  --zk-shadow-2: 0 8px 24px -8px rgb(20 24 31 / 16%), 0 2px 6px rgb(20 24 31 / 6%);
+}
+
+.v-theme--zalekoDark {
+  --zk-shadow-1: 0 1px 2px rgb(0 0 0 / 40%);
+  --zk-shadow-2: 0 12px 32px -10px rgb(0 0 0 / 60%), 0 2px 6px rgb(0 0 0 / 30%);
+}
+
+html {
+  overflow-y: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+}
+
+h1, h2, h3, h4,
+.zk-display {
+  font-family: var(--zk-font-display);
+  letter-spacing: -0.02em;
+  font-weight: 650;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.zk-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.zk-muted { color: rgba(var(--v-theme-on-surface), 0.62); }
+.zk-subtle { color: rgba(var(--v-theme-on-surface), 0.45); }
+.zk-tabular { font-variant-numeric: tabular-nums; }
+
+// Surfaces : bordure fine plutôt qu'ombre lourde.
+.zk-panel {
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: var(--zk-radius-lg);
+  box-shadow: var(--zk-shadow-1);
+}
+
+// Focus clavier visible et cohérent (accessibilité).
+:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+// Barres de défilement discrètes.
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), 0.18) transparent;
+}
+
+::selection {
+  background: rgba(var(--v-theme-primary), 0.22);
+}
+
+// Transitions de page.
+.page-enter-active,
+.page-leave-active {
+  transition: opacity 160ms var(--zk-ease), transform 160ms var(--zk-ease);
+}
+.page-enter-from { opacity: 0; transform: translateY(4px); }
+.page-leave-to { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.font-weight-semibold { font-weight: 600 !important; }

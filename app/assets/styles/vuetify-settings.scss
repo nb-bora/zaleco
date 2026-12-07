@@ -1,0 +1,12 @@
+// Réglages SASS de Vuetify (compilés une fois, appliqués à tous les composants).
+@use 'vuetify/settings' with (
+  $body-font-family: ('Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif),
+  $heading-font-family: ('Sora Variable', 'Sora', 'Inter Variable', system-ui, sans-serif),
+  $border-radius-root: 10px,
+  $button-text-transform: none,
+  $button-text-letter-spacing: 0,
+  $button-font-weight: 600,
+  $card-title-font-size: 1.05rem,
+  $card-title-font-weight: 600,
+  $tooltip-font-size: 0.78rem,
+);
