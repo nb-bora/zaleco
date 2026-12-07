@@ -23,6 +23,8 @@ export async function api<T>(url: string, opts: NitroFetchOptions<string> = {}):
   try {
     return await $fetch<T>(url, { retry: 0, timeout: 20_000, ...opts } as any) as T
   } catch (e) {
+    const code = (e as { data?: { data?: { code?: string } } })?.data?.data?.code
+    if (statusOf(e) === 403 && code === 'EMAIL_UNVERIFIED') await navigateTo('/verification')
     if (statusOf(e) === 401 && !url.startsWith('/api/auth/login')) {
       useSession().clear()
       const route = useRoute()

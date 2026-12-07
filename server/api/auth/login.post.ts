@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
   await assertLoginAllowed(event, body.email, ip)
 
   const db = useDb()
-  const [u] = await db`SELECT id, password_hash, display_name FROM users WHERE email = ${body.email}`
+  const [u] = await db`SELECT id, password_hash, display_name, email_verified_at FROM users WHERE email = ${body.email}`
   const ok = await verifyPassword(body.password, u?.password_hash ?? (await getDummyHash()))
   await recordAttempt('login', body.email, ip, Boolean(u && ok))
 
@@ -29,5 +29,13 @@ export default defineEventHandler(async (event) => {
 
   const sessionId = await createSession(event, u.id, body.remember)
   await audit(db, { actorId: u.id, action: 'session.login', target: sessionId, meta: { ip, remember: body.remember } })
-  return { ok: true, displayName: u.display_name as string }
+
+  // Alerte de sécurité si l'appareil est inconnu (comme Google, Microsoft, WhatsApp Web).
+  const newDevice = await touchDevice(event, u.id)
+  if (newDevice && u.email_verified_at) {
+    const l = links(event, body.email)
+    const device = describeDevice(getHeader(event, 'user-agent') ?? null)
+    runAfterResponse(event, sendMail(body.email, mails.newLogin(u.display_name, { device, ip: ip ?? 'inconnue', when: frenchDate() }, l.security, l.forgot), { userId: u.id, template: 'new_login' }))
+  }
+  return { ok: true, displayName: u.display_name as string, emailVerified: !!u.email_verified_at }
 })

@@ -62,13 +62,15 @@ async function submitPassword() {
   busy.value = true
   formError.value = null
   try {
-    const res = await api<{ displayName: string }>('/api/auth/login', {
+    const res = await api<{ displayName: string, emailVerified: boolean }>('/api/auth/login', {
       method: 'POST',
       body: { email: email.value, password: password.value, remember: remember.value },
     })
     if (remember.value) rememberAccount(email.value, res.displayName)
     await session.refresh()
-    await navigateTo(safeNext(route.query.suite), { replace: true })
+    // Adresse pas encore confirmée : on passe d'abord par la vérification, en gardant la destination.
+    if (!res.emailVerified) await navigateTo({ path: '/verification', query: route.query.suite ? { suite: route.query.suite } : {} }, { replace: true })
+    else await navigateTo(safeNext(route.query.suite), { replace: true })
   } catch (e) {
     const wait = retryAfterOf(e)
     if (wait) countdown.start(wait)
@@ -167,6 +169,9 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
             :type="show ? 'text' : 'password'" name="password" autocomplete="current-password"
             :disabled="busy" @keydown="trackCapsLock" @keyup="trackCapsLock" @update:model-value="formError = null"
           >
+            <template #aside>
+              <NuxtLink :to="{ path: '/mot-de-passe-oublie', query: { email } }" class="zk-aside-link">Mot de passe oublié ?</NuxtLink>
+            </template>
             <template #append-inner>
               <button type="button" class="zk-eye" :aria-pressed="show" :aria-label="show ? 'Masquer le mot de passe' : 'Afficher le mot de passe'" @click="show = !show">
                 <v-icon :icon="show ? mdiEyeOffOutline : mdiEyeOutline" size="20" />

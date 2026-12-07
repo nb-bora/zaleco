@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
-  mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus,
+  mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
 } from '@mdi/js'
 
 useHead({ title: 'Paramètres · ZALEKO' })
@@ -76,6 +76,32 @@ async function revoke(s: SessionRow) {
     revoking.value = null
   }
 }
+// ---------------------------------------------------------------- mot de passe
+const pwd = reactive({ current: '', next: '', show: false, busy: false, touched: false })
+const pwdErrors = reactive<{ current: string | null, next: string | null }>({ current: null, next: null })
+async function changePassword() {
+  pwd.touched = true
+  pwdErrors.current = pwd.current ? null : 'Saisissez votre mot de passe actuel.'
+  const u = session.user.value
+  const r = pwd.next ? await evaluatePassword(pwd.next, u?.displayName ?? '', u?.email ?? '') : null
+  pwdErrors.next = !r ? 'Choisissez un nouveau mot de passe.' : r.ok ? null : passwordProblem(r)
+  if (pwdErrors.current || pwdErrors.next) return
+  pwd.busy = true
+  try {
+    const res = await api<{ closedSessions: number }>('/api/auth/password/change', { method: 'POST', body: { current: pwd.current, password: pwd.next } })
+    Object.assign(pwd, { current: '', next: '', touched: false, show: false })
+    notify(res.closedSessions ? `Mot de passe modifié · ${res.closedSessions} autre(s) appareil(s) déconnecté(s)` : 'Mot de passe modifié')
+    loadSessions()
+  } catch (e) {
+    const f = fieldOf(e)
+    if (f === 'current') pwdErrors.current = errorMessage(e)
+    else if (f === 'password') pwdErrors.next = errorMessage(e)
+    else notify(errorMessage(e), 'error')
+  } finally {
+    pwd.busy = false
+  }
+}
+
 const isMobileUa = (ua: string | null) => !!ua && /Android|iPhone|iPad|Mobile/.test(ua)
 
 // ---------------------------------------------------------------- organisation
@@ -150,7 +176,10 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
             <UserAvatar :id="session.user.value?.id" :name="displayName || '?'" :size="64" />
             <div>
               <div class="font-weight-semibold">{{ displayName || '—' }}</div>
-              <div class="text-body-2 zk-muted">{{ session.user.value?.email }}</div>
+              <div class="text-body-2 zk-muted d-flex align-center ga-1">
+                {{ session.user.value?.email }}
+                <v-icon v-if="session.user.value?.emailVerified" :icon="mdiCheckDecagram" color="success" size="16" aria-label="Adresse vérifiée" title="Adresse vérifiée" />
+              </div>
             </div>
           </div>
           <v-form class="zk-settings__form" @submit.prevent="saveProfile">
@@ -163,7 +192,29 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
         </section>
 
         <!-- SÉCURITÉ -->
-        <section v-else-if="tab === 'securite'" class="zk-panel pa-6">
+        <section v-else-if="tab === 'securite'" class="d-flex flex-column ga-5">
+          <div class="zk-panel pa-6">
+            <h2 class="text-h6 mb-1">Mot de passe</h2>
+            <p class="zk-muted text-body-2 mb-6">Après la modification, vos autres appareils sont déconnectés et un e-mail de confirmation vous est envoyé.</p>
+            <form class="zk-settings__form" novalidate @submit.prevent="changePassword">
+              <input type="email" name="username" autocomplete="username" :value="session.user.value?.email" hidden readonly>
+              <AuthField id="pwd-current" v-model="pwd.current" label="Mot de passe actuel" :type="pwd.show ? 'text' : 'password'" autocomplete="current-password" :error="pwdErrors.current" :disabled="pwd.busy" @update:model-value="pwdErrors.current = null" />
+              <AuthField id="pwd-new" v-model="pwd.next" class="mt-4" label="Nouveau mot de passe" :type="pwd.show ? 'text' : 'password'" autocomplete="new-password" :error="pwdErrors.next" :disabled="pwd.busy" @update:model-value="pwdErrors.next = null" @blur="pwd.touched = true">
+                <template #append-inner>
+                  <button type="button" class="zk-eye" :aria-pressed="pwd.show" :aria-label="pwd.show ? 'Masquer les mots de passe' : 'Afficher les mots de passe'" @click="pwd.show = !pwd.show">
+                    <v-icon :icon="pwd.show ? mdiEyeOffOutline : mdiEyeOutline" size="20" />
+                  </button>
+                </template>
+                <template #below>
+                  <AuthPasswordMeter :password="pwd.next" :name="session.user.value?.displayName ?? ''" :email="session.user.value?.email ?? ''" :touched="pwd.touched" />
+                </template>
+              </AuthField>
+              <div class="d-flex justify-end mt-6">
+                <v-btn color="primary" type="submit" :loading="pwd.busy">Modifier le mot de passe</v-btn>
+              </div>
+            </form>
+          </div>
+          <div class="zk-panel pa-6">
           <h2 class="text-h6 mb-1">Appareils connectés</h2>
           <p class="zk-muted text-body-2 mb-6">Déconnectez un appareil perdu ou que vous ne reconnaissez pas : l'effet est immédiat.</p>
 
@@ -192,6 +243,7 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
               </v-btn>
             </li>
           </ul>
+          </div>
         </section>
 
         <!-- ORGANISATION -->
@@ -208,7 +260,7 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
 
             <template v-if="session.canManage.value">
               <h3 class="text-subtitle-1 font-weight-semibold mb-1">Ajouter un membre</h3>
-              <p class="zk-muted text-body-2 mb-4">La personne doit déjà avoir un compte ZALEKO (aucun e-mail d'invitation n'est envoyé dans cette version).</p>
+              <p class="zk-muted text-body-2 mb-4">La personne doit déjà avoir un compte ZALEKO (elle est prévenue par e-mail).</p>
               <v-form class="zk-invite" @submit.prevent="invite">
                 <v-text-field v-model="inviteEmail" label="Adresse e-mail" type="email" inputmode="email" :prepend-inner-icon="mdiAccountPlusOutline" />
                 <v-select v-model="inviteRole" :items="[{ title: 'Membre', value: 'member' }, { title: 'Administrateur', value: 'admin' }]" label="Rôle" />

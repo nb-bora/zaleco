@@ -57,6 +57,9 @@ export default defineEventHandler(async (event) => {
   if (!userId) fieldError(409, 'email', 'Un compte existe déjà avec cette adresse. Connectez-vous plutôt.')
 
   await createSession(event, userId, true)
+  await touchDevice(event, userId) // l'appareil d'inscription est connu : pas d'alerte à la prochaine connexion
+  // Code de vérification envoyé immédiatement ; l'accès à l'application attend la confirmation.
+  const sent = await issueVerificationCode({ id: userId, email: body.email, displayName: body.displayName })
   setResponseStatus(event, 201)
-  return { ok: true }
+  return { ok: true, verificationSent: sent.sent }
 })

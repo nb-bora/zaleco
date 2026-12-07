@@ -99,7 +99,8 @@ async function submit() {
     })
     remember(normalizeEmail(email.value), name.value.replace(/\s+/g, ' ').trim())
     await session.refresh()
-    await navigateTo(safeNext(route.query.suite), { replace: true })
+    // Étape suivante : confirmer l'adresse avec le code reçu par e-mail.
+    await navigateTo({ path: '/verification', query: route.query.suite ? { suite: route.query.suite } : {} }, { replace: true })
   } catch (e) {
     const field = fieldOf(e)
     const msg = errorMessage(e)
