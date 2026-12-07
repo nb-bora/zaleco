@@ -39,7 +39,15 @@ export default defineNuxtConfig({
     // Fournie par la variable d'environnement NUXT_DATABASE_URL (jamais dans le code).
     databaseUrl: '',
     // NUXT_PUBLIC_ORIGIN : origine autorisée pour les requêtes modifiantes (vide = hôte de la requête).
-    public: { origin: '' },
+    public: {
+      origin: '',
+      // NUXT_PUBLIC_APP_URL : adresse publique utilisée dans les liens des e-mails.
+      appUrl: '',
+    },
+    // NUXT_SMTP_URL (ex. smtp://localhost:1025 avec Mailpit, smtps://user:pass@hôte:465 en production)
+    smtpUrl: '',
+    // NUXT_MAIL_FROM : expéditeur affiché.
+    mailFrom: 'ZALEKO <no-reply@zaleko.local>',
     // NUXT_PWNED_CHECK=false désactive le contrôle des fuites (HIBP) ; NUXT_REGISTER_PER_HOUR : inscriptions / IP / heure.
     pwnedCheck: true,
     registerPerHour: 10,

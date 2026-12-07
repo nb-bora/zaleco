@@ -9,8 +9,31 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:3000'
 const ORIGIN = new URL(BASE).origin
 const run = Date.now().toString(36)
 
+// Les e-mails partent réellement par SMTP vers Mailpit ; les tests les relisent via son API.
+const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025'
+const wait = ms => new Promise(r => setTimeout(r, ms))
+async function inbox(to, subject, { min = 1, timeout = 8000 } = {}) {
+  const end = Date.now() + timeout
+  for (;;) {
+    const r = await fetch(`${MAILPIT}/api/v1/search?limit=50&query=${encodeURIComponent(`to:"${to}"`)}`).then(r => r.json())
+    const list = (r.messages ?? []).filter(m => !subject || subject.test(m.Subject))
+    if (list.length >= min || Date.now() > end) return list
+    await wait(150)
+  }
+}
+async function mailText(id) {
+  return (await fetch(`${MAILPIT}/api/v1/message/${id}`).then(r => r.json())).Text
+}
+async function lastCode(to, min = 1) {
+  const [m] = await inbox(to, /code de vérification/, { min })
+  assert.ok(m, `aucun code reçu par ${to}`)
+  return /^(\d{6}) /.exec(m.Subject)[1]
+}
+
 class Client {
-  cookie = ''
+  jar = {}
+  get cookie() { return this.jar.zk_session ? `zk_session=${this.jar.zk_session}` + (this.jar.zk_device ? `; zk_device=${this.jar.zk_device}` : '') : (this.jar.zk_device ? `zk_device=${this.jar.zk_device}` : '') }
+  set cookie(v) { const m = /zk_session=([^;]*)/.exec(v ?? ''); this.jar.zk_session = m?.[1] ?? '' }
   async req(method, path, body, headers = {}) {
     const res = await fetch(BASE + path, {
       method,
@@ -20,7 +43,9 @@ class Client {
     const set = res.headers.getSetCookie?.() ?? []
     for (const c of set) {
       const [pair] = c.split(';')
-      if (pair.startsWith('zk_session=')) this.cookie = pair.endsWith('=') ? '' : pair
+      const i = pair.indexOf('=')
+      const k = pair.slice(0, i)
+      if (k === 'zk_session' || k === 'zk_device') this.jar[k] = pair.slice(i + 1)
     }
     const text = await res.text()
     let json
@@ -34,12 +59,17 @@ class Client {
 const strongPassword = () => `Tamarin-${randomUUID().slice(0, 8)}-Lagune!`
 const LOCAL_IPS = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 
-async function register(name) {
+async function register(name, { verify = true } = {}) {
   const c = new Client()
   c.email = `${name}.${run}@test.zaleko.local`
   c.password = strongPassword()
-  const r = await c.post('/api/auth/register', { email: c.email, displayName: `${name} Test`, password: c.password })
+  c.name = `${name} Test`
+  const r = await c.post('/api/auth/register', { email: c.email, displayName: c.name, password: c.password })
   assert.equal(r.status, 201, JSON.stringify(r.body))
+  if (verify) {
+    const v = await c.post('/api/auth/verify', { code: await lastCode(c.email) })
+    assert.equal(v.status, 200, JSON.stringify(v.body))
+  }
   const me = await c.get('/api/auth/me')
   c.id = me.body.user.id
   c.personalOrg = me.body.orgs[0].id
@@ -47,6 +77,7 @@ async function register(name) {
 }
 
 let A, B, C, orgId, convId
+const resetRegisterLimit = () => sql`DELETE FROM auth_attempts WHERE kind = 'register' AND ip = ANY(${LOCAL_IPS})`
 const sql = postgres(process.env.NUXT_DATABASE_URL, { max: 2, prepare: false, onnotice: () => {} })
 after(async () => {
   // Nettoyage : ne pas épuiser les limites pour les essais manuels suivants.
@@ -110,7 +141,7 @@ describe('authentification', () => {
   test('mot de passe stocké en scrypt, jeton stocké haché', async () => {
     const [u] = await sql`SELECT password_hash FROM users WHERE id = ${A.id}`
     assert.match(u.password_hash, /^scrypt\$/)
-    const token = A.cookie.split('=')[1]
+    const token = A.jar.zk_session
     const hash = createHash('sha256').update(token).digest()
     const rows = await sql`SELECT length(token_hash) AS len FROM sessions WHERE token_hash = ${hash}`
     assert.equal(rows.length, 1) // retrouvé uniquement via son empreinte SHA-256
@@ -312,5 +343,161 @@ describe('inscription : politique et protections', () => {
     }
     assert.ok(limited, 'aucune limitation après 15 inscriptions')
     assert.ok(limited.wait > 0 && limited.wait <= 3600)
+  })
+})
+
+describe('e-mails : vérification de l\'adresse', () => {
+  before(resetRegisterLimit) // le test de limite d'inscription a épuisé le quota de l'IP locale
+  let U
+  before(async () => { U = await register('ulrich', { verify: false }) })
+
+  test('l\'inscription envoie réellement un code (Mailpit) en texte et HTML', async () => {
+    const [m] = await inbox(U.email, /code de vérification/)
+    assert.ok(m, 'e-mail de code non reçu')
+    const text = await mailText(m.ID)
+    assert.match(text, /\d{6}/)
+    assert.match(text, /15 minutes/)
+  })
+  test('compte non vérifié : /me accessible, le reste refusé (403 EMAIL_UNVERIFIED)', async () => {
+    const me = await U.get('/api/auth/me')
+    assert.equal(me.status, 200)
+    assert.equal(me.body.user.emailVerified, false)
+    const r = await U.get(`/api/orgs/${me.body.orgs[0].id}/conversations`)
+    assert.equal(r.status, 403)
+    assert.equal(r.body.data.code, 'EMAIL_UNVERIFIED')
+  })
+  test('renvoi immédiat refusé : 429 + Retry-After', async () => {
+    const r = await U.req('POST', '/api/auth/verify/send', {})
+    assert.equal(r.status, 429)
+    assert.ok(r.body.data.retryAfter > 0 && r.body.data.retryAfter <= 60)
+  })
+  test('code faux : 400 avec essais restants, puis le bon code valide le compte', async () => {
+    const good = await lastCode(U.email)
+    const bad = good === '000000' ? '111111' : '000000'
+    const r = await U.post('/api/auth/verify', { code: bad })
+    assert.equal(r.status, 400)
+    assert.match(r.body.data.message, /Il vous reste 4 essais/)
+    const ok = await U.post('/api/auth/verify', { code: good })
+    assert.equal(ok.status, 200)
+    assert.equal((await U.get('/api/auth/me')).body.user.emailVerified, true)
+    const [row] = await sql`SELECT count(*)::int AS n FROM email_codes WHERE user_id = ${U.id} AND consumed_at IS NULL AND expires_at > now()`
+    assert.equal(row?.n ?? 0, 0, 'le code utilisé doit être consommé')
+  })
+  test('e-mail de bienvenue envoyé après la vérification', async () => {
+    assert.equal((await inbox(U.email, /Bienvenue/)).length, 1)
+  })
+  test('5 codes faux => code bloqué même si le 6e est juste', async () => {
+    const V = await register('vanessa', { verify: false })
+    const good = await lastCode(V.email)
+    const bad = good === '000000' ? '111111' : '000000'
+    for (let i = 0; i < 5; i++) assert.equal((await V.post('/api/auth/verify', { code: bad })).status, 400)
+    const r = await V.post('/api/auth/verify', { code: good })
+    assert.equal(r.status, 400)
+    assert.equal(r.body.data.reason, 'locked')
+  })
+  test('le code est stocké haché, jamais en clair', async () => {
+    const rows = await sql`SELECT code_hash FROM email_codes WHERE user_id = ${U.id}`
+    assert.ok(rows.length > 0)
+    for (const r of rows) assert.doesNotMatch(String(r.code_hash), /^\d{6}$/)
+  })
+})
+
+describe('e-mails : alerte de nouvelle connexion', () => {
+  before(resetRegisterLimit) // le test de limite d'inscription a épuisé le quota de l'IP locale
+  test('nouvel appareil => une alerte ; même appareil => aucune nouvelle alerte', async () => {
+    const W = await register('william')
+    assert.equal((await inbox(W.email, /Nouvelle connexion/, { timeout: 1500 })).length, 0, 'pas d\'alerte pour l\'appareil d\'inscription')
+    const phone = new Client()
+    assert.equal((await phone.post('/api/auth/login', { email: W.email, password: W.password })).status, 200)
+    const alerts = await inbox(W.email, /Nouvelle connexion/)
+    assert.equal(alerts.length, 1)
+    assert.match(await mailText(alerts[0].ID), /reinitialisation|mot-de-passe-oublie|parametres/)
+    assert.equal((await phone.post('/api/auth/logout')).status, 200)
+    assert.equal((await phone.post('/api/auth/login', { email: W.email, password: W.password })).status, 200)
+    await wait(1500)
+    assert.equal((await inbox(W.email, /Nouvelle connexion/, { timeout: 0 })).length, 1, 'appareil connu : pas de seconde alerte')
+  })
+})
+
+describe('e-mails : mot de passe oublié et changement', () => {
+  before(resetRegisterLimit) // le test de limite d'inscription a épuisé le quota de l'IP locale
+  test('adresse inconnue : même réponse 200, aucun e-mail', async () => {
+    const ghost = `fantome.${run}@test.zaleko.local`
+    const r = await new Client().post('/api/auth/password/forgot', { email: ghost })
+    assert.equal(r.status, 200)
+    assert.deepEqual(r.body, { ok: true })
+    assert.equal((await inbox(ghost, null, { timeout: 1500 })).length, 0)
+  })
+
+  test('réinitialisation : lien à usage unique, sessions fermées, confirmation envoyée', async () => {
+    const R = await register('rose')
+    const other = new Client()
+    assert.equal((await other.post('/api/auth/login', { email: R.email, password: R.password })).status, 200)
+
+    assert.equal((await new Client().post('/api/auth/password/forgot', { email: R.email.toUpperCase() })).status, 200)
+    const [m] = await inbox(R.email, /Réinitialisation/)
+    assert.ok(m, 'lien de réinitialisation non reçu')
+    const text = await mailText(m.ID)
+    const token = /#jeton=([A-Za-z0-9_-]+)/.exec(text)?.[1]
+    assert.ok(token, 'le jeton doit être dans le fragment (#jeton=)')
+    const [stored] = await sql`SELECT count(*)::int AS n FROM password_resets WHERE token_hash = ${createHash('sha256').update(token).digest()}`
+    assert.equal(stored.n, 1, 'jeton retrouvé uniquement via son empreinte')
+
+    const weak = await new Client().post('/api/auth/password/reset', { token, password: 'azerty1234' })
+    assert.equal(weak.status, 400)
+    assert.equal(weak.body.data.field, 'password')
+
+    const fresh = strongPassword()
+    const browser = new Client()
+    const ok = await browser.post('/api/auth/password/reset', { token, password: fresh })
+    assert.equal(ok.status, 200, JSON.stringify(ok.body))
+    assert.equal((await browser.get('/api/auth/me')).status, 200, 'connecté après réinitialisation')
+    assert.equal((await R.get('/api/auth/me')).status, 401, 'ancienne session fermée')
+    assert.equal((await other.get('/api/auth/me')).status, 401, 'autre appareil fermé')
+
+    const again = await new Client().post('/api/auth/password/reset', { token, password: strongPassword() })
+    assert.equal(again.status, 400)
+    assert.equal(again.body.data.field, 'token')
+
+    assert.equal((await new Client().post('/api/auth/login', { email: R.email, password: R.password })).status, 401)
+    assert.equal((await new Client().post('/api/auth/login', { email: R.email, password: fresh })).status, 200)
+    assert.equal((await inbox(R.email, /a été modifié/)).length, 1)
+  })
+
+  test('jeton inventé => 400 sur token', async () => {
+    const r = await new Client().post('/api/auth/password/reset', { token: 'x'.repeat(43), password: strongPassword() })
+    assert.equal(r.status, 400)
+    assert.equal(r.body.data.field, 'token')
+  })
+
+  test('changement : mot de passe actuel exigé, autres appareils fermés, e-mail envoyé', async () => {
+    const P = await register('paul')
+    const other = new Client()
+    assert.equal((await other.post('/api/auth/login', { email: P.email, password: P.password })).status, 200)
+    const wrong = await P.post('/api/auth/password/change', { current: 'pas-le-bon-mdp', password: strongPassword() })
+    assert.equal(wrong.status, 400)
+    assert.equal(wrong.body.data.field, 'current')
+    const next = strongPassword()
+    const ok = await P.post('/api/auth/password/change', { current: P.password, password: next })
+    assert.equal(ok.status, 200, JSON.stringify(ok.body))
+    assert.equal(ok.body.closedSessions, 1)
+    assert.equal((await P.get('/api/auth/me')).status, 200, 'session courante conservée')
+    assert.equal((await other.get('/api/auth/me')).status, 401)
+    assert.equal((await inbox(P.email, /a été modifié/)).length, 1)
+  })
+})
+
+describe('e-mails : ajout à une organisation', () => {
+  before(resetRegisterLimit) // le test de limite d'inscription a épuisé le quota de l'IP locale
+  test('le membre ajouté est prévenu par e-mail', async () => {
+    const owner = await register('olive')
+    const guest = await register('gaston')
+    const org = await owner.post('/api/orgs', { name: `Cabinet ${run}` })
+    assert.equal(org.status, 201, JSON.stringify(org.body))
+    const r = await owner.post(`/api/orgs/${org.body.id}/members`, { email: guest.email, role: 'member' })
+    assert.ok(r.status === 200 || r.status === 201, JSON.stringify(r.body))
+    const [m] = await inbox(guest.email, /vous a ajouté/)
+    assert.ok(m)
+    assert.match(m.Subject, new RegExp(`Cabinet ${run}`))
   })
 })

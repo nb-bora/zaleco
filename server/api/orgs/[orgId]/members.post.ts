@@ -19,6 +19,8 @@ export default defineEventHandler(async (event) => {
     ON CONFLICT DO NOTHING RETURNING user_id`
   if (!added.length) throw createError({ statusCode: 409, message: 'Cette personne est déjà membre' })
   await audit(db, { orgId, actorId: user.id, action: 'member.add', target: target.id, meta: { role: body.role } })
+  const [org] = await db`SELECT name FROM organizations WHERE id = ${orgId}`
+  runAfterResponse(event, sendMail(body.email, mails.addedToOrg(target.display_name, org!.name, user.displayName, links(event).home), { userId: target.id, template: 'added_to_org' }))
   setResponseStatus(event, 201)
   return { id: target.id, displayName: target.display_name }
 })

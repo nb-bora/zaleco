@@ -9,6 +9,7 @@ export interface AuthUser {
   email: string
   displayName: string
   sessionId: string
+  emailVerified: boolean
 }
 
 /**
@@ -43,14 +44,25 @@ export async function createSession(event: H3Event, userId: string, persistent =
   return row!.id as string
 }
 
-/** Utilisateur authentifié ou 401. Le résultat est mémorisé sur la requête. */
-export async function requireUser(event: H3Event): Promise<AuthUser> {
+/**
+ * Utilisateur authentifié ou 401. Le résultat est mémorisé sur la requête.
+ * Par défaut l'adresse e-mail doit être vérifiée (403 EMAIL_UNVERIFIED sinon) ;
+ * seules les routes du parcours de vérification passent allowUnverified.
+ */
+export async function requireUser(event: H3Event, opts: { allowUnverified?: boolean } = {}): Promise<AuthUser> {
+  const user = await loadUser(event)
+  if (!user.emailVerified && !opts.allowUnverified)
+    throw createError({ statusCode: 403, message: 'Confirmez d\'abord votre adresse e-mail.', data: { code: 'EMAIL_UNVERIFIED' } })
+  return user
+}
+
+async function loadUser(event: H3Event): Promise<AuthUser> {
   if (event.context.user) return event.context.user as AuthUser
   const token = getCookie(event, SESSION_COOKIE)
   if (!token || token.length > 100) throw createError({ statusCode: 401, message: 'Non authentifié' })
   const db = useDb()
   const [row] = await db`
-    SELECT s.id AS session_id, s.last_seen_at, u.id, u.email, u.display_name
+    SELECT s.id AS session_id, s.last_seen_at, u.id, u.email, u.display_name, u.email_verified_at
       FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ${hashToken(token)} AND s.revoked_at IS NULL AND s.expires_at > now()`
   if (!row) {
@@ -60,7 +72,7 @@ export async function requireUser(event: H3Event): Promise<AuthUser> {
   // Mise à jour de « dernière activité » au plus toutes les 5 minutes.
   if (Date.now() - new Date(row.last_seen_at).getTime() > 5 * 60_000)
     await db`UPDATE sessions SET last_seen_at = now() WHERE id = ${row.session_id}`
-  const user: AuthUser = { id: row.id, email: row.email, displayName: row.display_name, sessionId: row.session_id }
+  const user: AuthUser = { id: row.id, email: row.email, displayName: row.display_name, sessionId: row.session_id, emailVerified: !!row.email_verified_at }
   event.context.user = user
   return user
 }

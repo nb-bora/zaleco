@@ -1,4 +1,4 @@
-export interface Me { id: string, email: string, displayName: string }
+export interface Me { id: string, email: string, displayName: string, emailVerified: boolean }
 export interface Org { id: string, name: string, kind: 'personal' | 'team', role: 'owner' | 'admin' | 'member', memberCount: number }
 
 const ORG_KEY = 'zk-org'

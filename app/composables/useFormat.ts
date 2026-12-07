@@ -40,14 +40,6 @@ export function sameDay(a: string | Date, b: string | Date) {
   return startOfDay(new Date(a)) === startOfDay(new Date(b))
 }
 
-/** Appareil lisible à partir du User-Agent (approximation, affichage seulement). */
-export function describeDevice(ua: string | null) {
-  if (!ua) return 'Appareil inconnu'
-  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /node|undici/i.test(ua) ? 'Client technique' : 'Navigateur'
-  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : ''
-  return os ? `${browser} · ${os}` : browser
-}
-
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1]![0] : '')).toUpperCase()
