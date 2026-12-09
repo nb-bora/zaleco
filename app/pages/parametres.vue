@@ -4,6 +4,7 @@ import {
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
 } from '@mdi/js'
+import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
 
 useHead({ title: 'Paramètres · ZALEKO' })
 
@@ -35,12 +36,20 @@ function notify(text: string, color = 'success') {
 
 // ---------------------------------------------------------------- profil
 const displayName = ref(session.user.value?.displayName ?? '')
+const timezone = ref(session.user.value?.timezone ?? DEFAULT_TIMEZONE)
 const savingProfile = ref(false)
-const profileDirty = computed(() => displayName.value.trim() !== session.user.value?.displayName && displayName.value.trim().length > 0)
+// Fuseaux proposés : ceux du navigateur (liste complète), avec le fuseau courant garanti dans la liste.
+const TIMEZONES = (() => {
+  const all = (typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []) as string[]
+  return [...new Set([...all, DEFAULT_TIMEZONE, 'UTC'])].sort()
+})()
+const tzItems = computed(() => TIMEZONES.map(z => ({ value: z, title: `${cityOf(z)} · ${z}` })))
+const profileDirty = computed(() => (displayName.value.trim() !== session.user.value?.displayName && displayName.value.trim().length > 0)
+  || timezone.value !== session.user.value?.timezone)
 async function saveProfile() {
   savingProfile.value = true
   try {
-    await api('/api/auth/me', { method: 'PATCH', body: { displayName: displayName.value } })
+    await api('/api/auth/me', { method: 'PATCH', body: { displayName: displayName.value.trim(), timezone: timezone.value } })
     await session.refresh()
     notify('Profil mis à jour')
   } catch (e) {
@@ -349,6 +358,10 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
             </div>
             <v-form class="zk-settings__form zk-settings__form--2col" @submit.prevent="saveProfile">
               <v-text-field v-model="displayName" label="Nom complet" maxlength="80" />
+              <v-autocomplete
+                v-model="timezone" :items="tzItems" label="Fuseau horaire" item-title="title" item-value="value"
+                hint="Les réunions et les e-mails vous sont présentés à cette heure locale." persistent-hint
+              />
               <v-text-field :model-value="session.user.value?.email" label="Adresse e-mail" disabled hint="La modification de l'adresse n'est pas encore disponible." persistent-hint />
               <div class="zk-actions zk-span">
                 <span v-if="profileDirty" class="text-caption zk-muted">Modifications non enregistrées</span>
