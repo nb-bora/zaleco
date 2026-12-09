@@ -55,3 +55,37 @@ test('un titre malveillant ne peut pas injecter de propriété', () => {
   const ics = buildIcs({ ...base, title: 'x\r\nATTENDEE:mailto:evil@x.fr' })
   assert.ok(!/^ATTENDEE:mailto:evil/m.test(ics))
 })
+
+// ---------------------------------------------------------------- salles de groupe et formats (app/utils/breakouts.ts)
+import { autoAssign, shuffle, countdown, formatBytes, formatRecDuration } from '../app/utils/breakouts.ts'
+
+test('répartition automatique : parts égales (écart ≤ 1), personne oublié ni dupliqué', () => {
+  for (const [n, rooms] of [[0, 3], [1, 3], [7, 3], [10, 4], [12, 4], [5, 1]]) {
+    const ids = Array.from({ length: n }, (_, i) => `u${i}`)
+    const out = autoAssign(ids, rooms)
+    assert.equal(out.length, rooms)
+    assert.deepEqual(out.flat().sort(), [...ids].sort())
+    const sizes = out.map(r => r.length)
+    assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `déséquilibre pour ${n}/${rooms}: ${sizes}`)
+  }
+})
+
+test('mélange : même contenu, générateur injectable, entrée non modifiée', () => {
+  const src = [1, 2, 3, 4, 5, 6]
+  const out = shuffle(src, () => 0)
+  assert.deepEqual([...out].sort(), src)
+  assert.deepEqual(src, [1, 2, 3, 4, 5, 6])
+  assert.notDeepEqual(out, src)
+})
+
+test('compte à rebours, tailles et durées lisibles', () => {
+  assert.equal(countdown(65_000), '1:05')
+  assert.equal(countdown(-5), '0:00')
+  assert.equal(countdown(59_100), '1:00')
+  assert.equal(formatBytes(512), '512 o')
+  assert.equal(formatBytes(1536 * 1024), '1,5 Mo')
+  assert.equal(formatRecDuration(35_000), '35 s')
+  assert.equal(formatRecDuration(42 * 60_000), '42 min')
+  assert.equal(formatRecDuration(65 * 60_000), '1 h 05')
+  assert.equal(formatRecDuration(null), '—')
+})
