@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import {
   mdiArrowRight, mdiChatPlusOutline, mdiAccountPlusOutline, mdiChatOutline,
-  mdiCheckCircleOutline, mdiProgressClock, mdiInformationOutline, mdiAlertCircleOutline,
+  mdiCheckCircleOutline, mdiProgressClock, mdiVideoPlusOutline, mdiVideoOutline, mdiKeyboardOutline, mdiInformationOutline, mdiAlertCircleOutline,
 } from '@mdi/js'
 
 useHead({ title: 'Accueil · ZALEKO' })
 
 const session = useSession()
 const convs = useConversations()
+const meetings = useMeetings()
+const joinCode = ref('')
+const live = ref<MeetingSummary[]>([])
+onMounted(async () => { live.value = await meetings.active() })
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -24,7 +28,8 @@ const status = [
   { ok: true, text: 'Isolation des organisations (RLS PostgreSQL)' },
   { ok: true, text: 'Gestion des appareils connectés' },
   { ok: false, text: 'Chiffrement de bout en bout (prototype validé, non intégré)' },
-  { ok: false, text: 'Appels audio et vidéo' },
+  { ok: true, text: 'Réunions vidéo (aperçu) : micro, caméra, partage d\'écran, main levée, réactions' },
+  { ok: false, text: 'Réunions : planification, enregistrement, salles de groupe' },
   { ok: false, text: 'Fichiers, notifications, application mobile' },
 ]
 </script>
@@ -44,10 +49,30 @@ const status = [
         </p>
       </div>
       <div class="d-flex ga-2 flex-wrap">
-        <v-btn color="primary" :prepend-icon="mdiChatPlusOutline" to="/discussions?nouveau=1">Nouvelle discussion</v-btn>
+        <v-btn color="primary" :prepend-icon="mdiVideoPlusOutline" :loading="meetings.starting.value" @click="meetings.start()">Nouvelle réunion</v-btn>
+        <v-btn variant="tonal" :prepend-icon="mdiChatPlusOutline" to="/discussions?nouveau=1">Nouvelle discussion</v-btn>
         <v-btn v-if="session.canManage.value" variant="tonal" :prepend-icon="mdiAccountPlusOutline" to="/parametres?onglet=organisation">Ajouter un membre</v-btn>
       </div>
     </header>
+
+    <section class="zk-panel zk-meet" aria-labelledby="meet-title">
+      <div>
+        <h2 id="meet-title" class="text-h6">Réunions</h2>
+        <p class="zk-muted text-body-2 mb-0">Rejoignez avec un code ou un lien d'invitation.</p>
+      </div>
+      <form class="zk-meet__join" @submit.prevent="meetings.joinWith(joinCode)">
+        <v-text-field v-model="joinCode" placeholder="abc-defg-hij" density="comfortable" hide-details :prepend-inner-icon="mdiKeyboardOutline" aria-label="Code de la réunion" autocapitalize="none" spellcheck="false" />
+        <v-btn type="submit" variant="tonal" :disabled="!joinCode.trim()">Rejoindre</v-btn>
+      </form>
+      <p v-if="meetings.error.value" class="text-error text-body-2 mb-0 w-100" role="alert">{{ meetings.error.value }}</p>
+      <ul v-if="live.length" class="zk-meet__live" aria-label="Réunions en cours">
+        <li v-for="m in live" :key="m.id">
+          <v-icon :icon="mdiVideoOutline" size="18" color="success" />
+          <span class="flex-1-1 text-truncate">{{ m.title ?? m.conversationTitle ?? `Réunion de ${m.creatorName}` }}</span>
+          <v-btn size="small" variant="tonal" color="primary" :to="`/appel/${session.currentOrg.value?.id}/${m.code}`">Rejoindre</v-btn>
+        </li>
+      </ul>
+    </section>
 
     <div class="zk-home__grid">
       <!-- Discussions récentes -->
@@ -150,5 +175,16 @@ const status = [
       &.is-pending { color: rgba(var(--v-theme-on-surface), 0.55); }
     }
   }
+}
+
+.zk-meet {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  &__join { display: flex; gap: 8px; flex: 1; min-width: 260px; max-width: 420px; }
+  &__live { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 8px; li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(var(--v-theme-success), 0.08); } }
 }
 </style>

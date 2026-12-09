@@ -43,12 +43,18 @@ export default defineNuxtConfig({
       origin: '',
       // NUXT_PUBLIC_APP_URL : adresse publique utilisée dans les liens des e-mails.
       appUrl: '',
+      // NUXT_PUBLIC_LIVEKIT_URL : adresse WebSocket du serveur média (ws://… en local, wss://… en production).
+      livekitUrl: '',
     },
     // NUXT_SMTP_URL (ex. smtp://localhost:1025 avec Mailpit, smtps://user:pass@hôte:465 en production)
     smtpUrl: '',
     // NUXT_MAIL_FROM : expéditeur affiché.
     mailFrom: 'ZALEKO <no-reply@zaleko.local>',
     // NUXT_PWNED_CHECK=false désactive le contrôle des fuites (HIBP) ; NUXT_REGISTER_PER_HOUR : inscriptions / IP / heure.
+    // Serveur média LiveKit (hors Vercel : il garde des connexions permanentes). Clés : NUXT_LIVEKIT_API_KEY / _SECRET.
+    livekitUrl: '',
+    livekitApiKey: '',
+    livekitApiSecret: '',
     pwnedCheck: true,
     registerPerHour: 10,
   },
@@ -61,7 +67,7 @@ export default defineNuxtConfig({
         'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'strict-origin-when-cross-origin',
-        'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(), payment=()',
+        'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()',
         'Cross-Origin-Opener-Policy': 'same-origin',
         'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
       },
