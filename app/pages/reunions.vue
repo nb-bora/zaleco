@@ -4,6 +4,7 @@ import {
   mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy, mdiRecordCircleOutline, mdiAccountMultipleOutline, mdiCheck,
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
+import { DEFAULT_TIMEZONE } from '../../shared/utils/timezone'
 
 useHead({ title: 'Réunions · ZALEKO' })
 
@@ -50,9 +51,11 @@ async function silent() {
   try { items.value = await api<MeetingItem[]>(`/api/orgs/${orgId.value}/meetings`, { query: { scope: tab.value } }) } catch { /* on garde l'affichage */ }
 }
 
-const fmtDay = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-const fmtTime = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' })
-const dayKey = (m: MeetingItem) => (m.scheduledAt ? fmtDay.format(new Date(m.scheduledAt)) : 'Sans date')
+// Jours et heures affichés dans le fuseau de l'utilisateur.
+const tz = computed(() => session.user.value?.timezone ?? DEFAULT_TIMEZONE)
+const fmtDay = computed(() => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz.value }))
+const fmtTime = computed(() => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz.value }))
+const dayKey = (m: MeetingItem) => (m.scheduledAt ? fmtDay.value.format(new Date(m.scheduledAt)) : 'Sans date')
 const groups = computed(() => {
   const out: { day: string, list: MeetingItem[] }[] = []
   for (const m of items.value) {
@@ -66,7 +69,7 @@ const range = (m: MeetingItem) => {
   if (!m.scheduledAt) return ''
   const s = new Date(m.scheduledAt)
   const e = new Date(s.getTime() + (m.durationMin ?? 60) * 60_000)
-  return `${fmtTime.format(s)} – ${fmtTime.format(e)}`
+  return `${fmtTime.value.format(s)} – ${fmtTime.value.format(e)}`
 }
 /** Dans la fenêtre d'ouverture (10 min avant) ou déjà commencée. */
 const joinable = (m: MeetingItem) => !m.cancelledAt && !m.endedAt && !!m.scheduledAt && new Date(m.scheduledAt).getTime() - 10 * 60_000 <= now.value

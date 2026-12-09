@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { mdiMagnify, mdiCalendarClock } from '@mdi/js'
+import { DEFAULT_TIMEZONE, cityOf, zonedParts, zonedToDate } from '../../shared/utils/timezone'
 
 // Planifier une réunion, ou modifier une réunion planifiée (prop `meeting`).
 export interface MeetingItem {
@@ -27,9 +28,8 @@ const error = ref<string | null>(null)
 const fieldError = ref<string | null>(null)
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180]
-const pad = (n: number) => String(n).padStart(2, '0')
-const toLocalDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-const toLocalTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+// Date et heure saisies sont celles du fuseau de l'utilisateur (et non celui du navigateur).
+const tz = computed(() => session.user.value?.timezone ?? DEFAULT_TIMEZONE)
 
 const editing = computed(() => !!props.meeting)
 const others = computed(() => members.value.filter(m => m.id !== session.user.value?.id))
@@ -37,9 +37,9 @@ const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   return q ? others.value.filter(m => m.displayName.toLowerCase().includes(q) || m.email.includes(q)) : others.value
 })
-const startDate = computed(() => (date.value && time.value ? new Date(`${date.value}T${time.value}`) : null))
+const startDate = computed(() => (date.value && time.value ? zonedToDate(date.value, time.value, tz.value) : null))
 const inPast = computed(() => !!startDate.value && startDate.value.getTime() < Date.now() - 5 * 60_000)
-const minDate = computed(() => toLocalDate(new Date()))
+const minDate = computed(() => zonedParts(new Date(), tz.value).date)
 
 watch(open, async (v) => {
   if (!v) return
@@ -48,20 +48,20 @@ watch(open, async (v) => {
   search.value = ''
   const m = props.meeting
   if (m) {
-    const d = new Date(m.scheduledAt!)
+    const p = zonedParts(new Date(m.scheduledAt!), tz.value)
     title.value = m.title ?? ''
     description.value = m.description ?? ''
-    date.value = toLocalDate(d)
-    time.value = toLocalTime(d)
+    date.value = p.date
+    time.value = p.time
     duration.value = m.durationMin ?? 60
     invitees.value = m.invitees.map(i => i.id)
   } else {
     // Prochaine demi-heure ronde.
-    const d = new Date(Math.ceil((Date.now() + 15 * 60_000) / 1_800_000) * 1_800_000)
+    const p = zonedParts(new Date(Math.ceil((Date.now() + 15 * 60_000) / 1_800_000) * 1_800_000), tz.value)
     title.value = ''
     description.value = ''
-    date.value = toLocalDate(d)
-    time.value = toLocalTime(d)
+    date.value = p.date
+    time.value = p.time
     duration.value = 60
     invitees.value = []
   }
@@ -107,7 +107,7 @@ async function submit() {
           <v-text-field v-model="title" label="Titre" maxlength="80" variant="outlined" density="comfortable" autofocus :error-messages="fieldError && !title.trim() ? fieldError : undefined" />
           <div class="zk-sched__when">
             <v-text-field v-model="date" type="date" label="Date" :min="minDate" variant="outlined" density="comfortable" :error="inPast" />
-            <v-text-field v-model="time" type="time" label="Heure" variant="outlined" density="comfortable" :error="inPast" />
+            <v-text-field v-model="time" type="time" label="Heure" variant="outlined" density="comfortable" :error="inPast" :hint="`Heure de ${cityOf(tz)}`" persistent-hint />
             <v-select v-model="duration" :items="DURATIONS.map(d => ({ title: d >= 60 ? `${d / 60 >= 1 && d % 60 === 0 ? d / 60 + ' h' : Math.floor(d / 60) + ' h ' + d % 60}` : `${d} min`, value: d }))" label="Durée" variant="outlined" density="comfortable" />
           </div>
           <p v-if="inPast" class="zk-sched__warn">Cette date est déjà passée.</p>

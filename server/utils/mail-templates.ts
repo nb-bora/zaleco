@@ -3,15 +3,17 @@
 import {
   CATEGORIES, button, callout, code, details, h, p, raw, renderHtml, renderText, small, steps, type Block, type MailDoc,
 } from './mail-layout'
+import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
 
-/** Date lisible en français, heure du Cameroun (WAT, UTC+1). */
-export function frenchDate(d = new Date()) {
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Africa/Douala' }).format(d) + ' (heure de Douala)'
+/** Date lisible en français, dans le fuseau du destinataire (par défaut : fuseau d'origine). */
+export function frenchDate(d = new Date(), tz = DEFAULT_TIMEZONE) {
+  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }).format(d) + ` (heure de ${cityOf(tz)})`
 }
 
-export interface PlannedMeeting { title: string | null, start: Date, durationMin: number, description: string | null, code: string, url: string }
-const shortWhen = (d: Date) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Douala' }).format(d)
-const shortTime = (d: Date) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Douala' }).format(d)
+/** Réunion telle que l'e-mail la présente. `timeZone` est celui de la personne destinataire. */
+export interface PlannedMeeting { title: string | null, start: Date, durationMin: number, description: string | null, code: string, url: string, timeZone: string }
+const shortWhen = (d: Date, tz: string) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz }).format(d)
+const shortTime = (d: Date, tz: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(d)
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim() // un sujet ne contient jamais de saut de ligne
@@ -221,14 +223,14 @@ export const mails = {
   meetingScheduled(name: string, byName: string, m: PlannedMeeting, kind: 'new' | 'update' = 'new') {
     const label = m.title ?? 'Réunion ZALEKO'
     const upd = kind === 'update'
-    return compose(`${upd ? 'Modifiée' : 'Invitation'} : ${label} — ${shortWhen(m.start)}`, {
-      preheader: `${label}, ${frenchDate(m.start)}.`,
+    return compose(`${upd ? 'Modifiée' : 'Invitation'} : ${label} — ${shortWhen(m.start, m.timeZone)}`, {
+      preheader: `${label}, ${frenchDate(m.start, m.timeZone)}.`,
       category: CATEGORIES.meeting,
       title: upd ? 'Une réunion a été modifiée' : 'Vous êtes invité(e) à une réunion',
       blocks: [
         hello(name),
         p(upd ? h`<strong>${byName}</strong> a modifié cette réunion. Le nouvel horaire est ci-dessous ; votre agenda sera mis à jour si vous acceptez l'invitation jointe.` : h`<strong>${byName}</strong> vous invite à une réunion vidéo sur ZALEKO.`),
-        details([['Réunion', label], ['Quand', frenchDate(m.start)], ['Durée', `${m.durationMin} min`], ['Organisée par', byName], ...(m.description ? [['Ordre du jour', m.description] as [string, string]] : [])]),
+        details([['Réunion', label], ['Quand', frenchDate(m.start, m.timeZone)], ['Durée', `${m.durationMin} min`], ['Organisée par', byName], ...(m.description ? [['Ordre du jour', m.description] as [string, string]] : [])]),
         button('Voir la réunion', m.url),
         small(`Le lien est actif 10 minutes avant le début. Code de la réunion : ${m.code}. Le fichier joint l'ajoute à votre agenda.`),
       ],
@@ -238,13 +240,13 @@ export const mails = {
 
   meetingCancelled(name: string, byName: string, m: PlannedMeeting) {
     const label = m.title ?? 'Réunion ZALEKO'
-    return compose(`Annulée : ${label} — ${shortWhen(m.start)}`, {
+    return compose(`Annulée : ${label} — ${shortWhen(m.start, m.timeZone)}`, {
       preheader: `${byName} a annulé « ${label} ».`,
       category: CATEGORIES.meeting,
       title: 'Une réunion est annulée',
       blocks: [
         hello(name),
-        p(h`<strong>${byName}</strong> a annulé la réunion « ${label} » prévue le ${frenchDate(m.start)}.`),
+        p(h`<strong>${byName}</strong> a annulé la réunion « ${label} » prévue le ${frenchDate(m.start, m.timeZone)}.`),
         small('Elle disparaît de votre agenda si vous aviez accepté l\'invitation.'),
       ],
       reason: 'Vous recevez cet e-mail car vous étiez invité(e) à cette réunion.',
@@ -254,12 +256,12 @@ export const mails = {
   meetingReminder(name: string, m: PlannedMeeting) {
     const label = m.title ?? 'Réunion ZALEKO'
     return compose(`Dans quelques minutes : ${label}`, {
-      preheader: `${label} commence à ${shortTime(m.start)}.`,
+      preheader: `${label} commence à ${shortTime(m.start, m.timeZone)}.`,
       category: CATEGORIES.meeting,
       title: 'Votre réunion va commencer',
       blocks: [
         hello(name),
-        p(h`« ${label} » commence à <strong>${shortTime(m.start)}</strong> (heure de Douala).`),
+        p(h`« ${label} » commence à <strong>${shortTime(m.start, m.timeZone)}</strong> (heure de ${cityOf(m.timeZone)}).`),
         button('Rejoindre la réunion', m.url),
       ],
       reason: 'Vous recevez ce rappel car vous participez à cette réunion.',

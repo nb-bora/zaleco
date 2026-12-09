@@ -10,6 +10,7 @@ export interface AuthUser {
   displayName: string
   sessionId: string
   emailVerified: boolean
+  timezone: string
 }
 
 /**
@@ -62,7 +63,7 @@ async function loadUser(event: H3Event): Promise<AuthUser> {
   if (!token || token.length > 100) throw createError({ statusCode: 401, message: 'Non authentifié' })
   const db = useDb()
   const [row] = await db`
-    SELECT s.id AS session_id, s.last_seen_at, u.id, u.email, u.display_name, u.email_verified_at
+    SELECT s.id AS session_id, s.last_seen_at, u.id, u.email, u.display_name, u.email_verified_at, u.timezone
       FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ${hashToken(token)} AND s.revoked_at IS NULL AND s.expires_at > now()`
   if (!row) {
@@ -72,7 +73,7 @@ async function loadUser(event: H3Event): Promise<AuthUser> {
   // Mise à jour de « dernière activité » au plus toutes les 5 minutes.
   if (Date.now() - new Date(row.last_seen_at).getTime() > 5 * 60_000)
     await db`UPDATE sessions SET last_seen_at = now() WHERE id = ${row.session_id}`
-  const user: AuthUser = { id: row.id, email: row.email, displayName: row.display_name, sessionId: row.session_id, emailVerified: !!row.email_verified_at }
+  const user: AuthUser = { id: row.id, email: row.email, displayName: row.display_name, sessionId: row.session_id, emailVerified: !!row.email_verified_at, timezone: row.timezone }
   event.context.user = user
   return user
 }
