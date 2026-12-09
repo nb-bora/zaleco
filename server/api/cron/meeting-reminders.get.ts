@@ -4,7 +4,8 @@ import { timingSafeEqual } from 'node:crypto'
 //   Authorization: Bearer <NUXT_CRON_SECRET>
 // En local, un plugin Nitro l'exécute lui-même (voir server/plugins/reminders.ts).
 export default defineEventHandler(async (event) => {
-  const secret = String(useRuntimeConfig().cronSecret ?? '')
+  // Vercel envoie lui-même « Authorization: Bearer $CRON_SECRET » : on accepte cette variable en plus de NUXT_CRON_SECRET.
+  const secret = String(useRuntimeConfig().cronSecret || process.env.CRON_SECRET || '')
   const got = (getHeader(event, 'authorization') ?? '').replace(/^Bearer\s+/i, '')
   const a = Buffer.from(got)
   const b = Buffer.from(secret)
