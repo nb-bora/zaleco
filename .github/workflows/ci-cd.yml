@@ -84,10 +84,11 @@ jobs:
       - name: Build (cible Node, identique au code déployé hors préréglage Vercel)
         run: npm run build
       - name: Migrations et audit du schéma (base vierge)
-        run: npm run db:migrate
-      - name: Démarrage du serveur
         run: |
           touch .env  # « node --env-file » exige que le fichier existe ; les variables du job restent prioritaires
+          npm run db:migrate
+      - name: Démarrage du serveur
+        run: |
           node .output/server/index.mjs > server.log 2>&1 &
           for i in $(seq 1 30); do
             curl -fsS http://localhost:3000/api/health && exit 0
@@ -134,7 +135,9 @@ jobs:
       # 1. Base d'abord : les migrations doivent rester compatibles avec la version encore en ligne (ajouts, pas de suppressions
       #    dans la même livraison). Elles sont transactionnelles et idempotentes ; l'audit du schéma échoue le job s'il trouve un défaut.
       - name: Migrations de la base de production
-        run: npm run db:migrate
+        run: |
+          touch .env  # « node --env-file » exige que le fichier existe ; les secrets viennent de l'environnement
+          npm run db:migrate
         env:
           NUXT_DATABASE_ADMIN_URL: ${{ secrets.PROD_DATABASE_ADMIN_URL }}
           ZALEKO_APP_ROLE_PASSWORD: ${{ secrets.PROD_APP_ROLE_PASSWORD }}
