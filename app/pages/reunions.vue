@@ -247,6 +247,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
         <v-card-text>
           <p class="mb-2">{{ detail.mine ? 'Vous organisez cette réunion' : `Organisée par ${detail.creatorName}` }}</p>
           <p v-if="detail.description" class="zk-meet__desc mb-2">{{ detail.description }}</p>
+          <MeetingNotes :key="detail.id" :org-id="orgId" :call-id="detail.id" />
           <v-chip v-if="detail.cancelledAt" color="error" variant="tonal" size="small">Annulée</v-chip>
           <v-chip v-else-if="detail.endedAt" variant="tonal" size="small">Terminée</v-chip>
           <v-chip v-if="detail.seriesId" variant="tonal" size="small" :prepend-icon="mdiRepeat" class="ml-1">Réunion récurrente</v-chip>
