@@ -2,7 +2,7 @@
 import {
   mdiVideoPlusOutline, mdiCalendarPlus, mdiKeyboardOutline, mdiVideoOutline, mdiCalendarBlank, mdiCalendarArrowRight, mdiDotsVertical,
   mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy, mdiRecordCircleOutline, mdiAccountMultipleOutline, mdiCheck,
-  mdiCalendarMonthOutline,
+  mdiCalendarMonthOutline, mdiRepeat,
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
 import { DEFAULT_TIMEZONE, zonedParts, zonedToDate } from '../../shared/utils/timezone'
@@ -22,6 +22,7 @@ const editing = ref<MeetingItem | null>(null)
 const recDialog = ref(false)
 const recFor = ref<MeetingItem | null>(null)
 const cancelFor = ref<MeetingItem | null>(null)
+const cancelScope = ref<'occurrence' | 'series'>('occurrence')
 const busy = ref<string | null>(null)
 const copied = ref<string | null>(null)
 const now = ref(Date.now())
@@ -132,12 +133,17 @@ async function rsvp(m: MeetingItem, value: 'yes' | 'no' | 'maybe') {
     if (me) me.rsvp = value
   } catch (e) { error.value = errorMessage(e) } finally { busy.value = null }
 }
+function askCancel(m: MeetingItem) {
+  cancelScope.value = 'occurrence'
+  cancelFor.value = m
+}
 async function cancel() {
   const m = cancelFor.value
   if (!m) return
   busy.value = m.id
   try {
-    await api(`/api/orgs/${orgId.value}/calls/${m.id}`, { method: 'DELETE' })
+    if (m.seriesId && cancelScope.value === 'series') await api(`/api/orgs/${orgId.value}/series/${m.seriesId}`, { method: 'DELETE' })
+    else await api(`/api/orgs/${orgId.value}/calls/${m.id}`, { method: 'DELETE' })
     cancelFor.value = null
     detail.value = null
     await refreshCurrent()
@@ -198,6 +204,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
             {{ m.title ?? 'Réunion' }}
             <v-chip v-if="m.cancelledAt" size="x-small" color="error" variant="tonal" class="ml-2">Annulée</v-chip>
             <v-chip v-else-if="m.endedAt" size="x-small" variant="tonal" class="ml-2">Terminée</v-chip>
+            <v-chip v-if="m.seriesId" size="x-small" variant="tonal" :prepend-icon="mdiRepeat" class="ml-2">Série</v-chip>
           </h3>
           <p v-if="m.description" class="zk-meet__desc">{{ m.description }}</p>
           <p class="zk-meet__meta">
@@ -220,7 +227,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
               <v-list-item :prepend-icon="mdiCalendarExport" title="Ajouter à mon agenda (.ics)" :href="`/api/orgs/${orgId}/calls/${m.id}/ics`" />
               <template v-if="m.mine">
                 <v-list-item :prepend-icon="mdiPencilOutline" title="Modifier" @click="edit(m)" />
-                <v-list-item :prepend-icon="mdiCloseCircleOutline" title="Annuler la réunion" base-color="error" @click="cancelFor = m" />
+                <v-list-item :prepend-icon="mdiCloseCircleOutline" title="Annuler la réunion" base-color="error" @click="askCancel(m)" />
               </template>
             </v-list>
           </v-menu>
@@ -242,6 +249,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
           <p v-if="detail.description" class="zk-meet__desc mb-2">{{ detail.description }}</p>
           <v-chip v-if="detail.cancelledAt" color="error" variant="tonal" size="small">Annulée</v-chip>
           <v-chip v-else-if="detail.endedAt" variant="tonal" size="small">Terminée</v-chip>
+          <v-chip v-if="detail.seriesId" variant="tonal" size="small" :prepend-icon="mdiRepeat" class="ml-1">Réunion récurrente</v-chip>
         </v-card-text>
         <v-card-actions class="flex-wrap ga-2 px-4 pb-4">
           <v-btn v-if="!detail.cancelledAt && !detail.endedAt && joinable(detail)" color="success" variant="flat" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${detail.code}`">{{ detail.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
@@ -250,15 +258,22 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
           <v-spacer />
           <template v-if="detail.mine && !detail.cancelledAt && !detail.endedAt">
             <v-btn variant="text" :prepend-icon="mdiPencilOutline" @click="() => { const m = detail!; detail = null; edit(m) }">Modifier</v-btn>
-            <v-btn variant="text" color="error" :prepend-icon="mdiCloseCircleOutline" @click="() => { cancelFor = detail; detail = null }">Annuler</v-btn>
+            <v-btn variant="text" color="error" :prepend-icon="mdiCloseCircleOutline" @click="() => { const m = detail!; detail = null; askCancel(m) }">Annuler</v-btn>
           </template>
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <v-dialog :model-value="!!cancelFor" max-width="440" @update:model-value="cancelFor = null">
-      <v-card title="Annuler cette réunion ?">
-        <v-card-text>Les {{ cancelFor?.invitees.length ?? 0 }} invité(s) recevront un e-mail d'annulation et l'événement disparaîtra de leur agenda.</v-card-text>
-        <v-card-actions><v-spacer /><v-btn variant="text" @click="cancelFor = null">Retour</v-btn><v-btn color="error" variant="flat" :loading="busy === cancelFor?.id" @click="cancel">Annuler la réunion</v-btn></v-card-actions>
+    <v-dialog :model-value="!!cancelFor" max-width="460" @update:model-value="cancelFor = null">
+      <v-card :title="cancelScope === 'series' ? 'Annuler toute la série ?' : 'Annuler cette réunion ?'">
+        <v-card-text>
+          <v-radio-group v-if="cancelFor?.seriesId" v-model="cancelScope" density="comfortable" hide-details class="mb-3" aria-label="Portée de l'annulation">
+            <v-radio value="occurrence" label="Cette réunion seulement" />
+            <v-radio value="series" label="Toute la série (toutes ses réunions à venir)" />
+          </v-radio-group>
+          <p v-if="cancelScope === 'series'">Les invités recevront un e-mail d'annulation de la série, et toutes ses réunions à venir disparaîtront de leur agenda.</p>
+          <p v-else>Les {{ cancelFor?.invitees.length ?? 0 }} invité(s) recevront un e-mail d'annulation et l'événement disparaîtra de leur agenda.<span v-if="cancelFor?.seriesId"> Les autres réunions de la série restent prévues.</span></p>
+        </v-card-text>
+        <v-card-actions><v-spacer /><v-btn variant="text" @click="cancelFor = null">Retour</v-btn><v-btn color="error" variant="flat" :loading="busy === cancelFor?.id" @click="cancel">{{ cancelScope === 'series' ? 'Annuler la série' : 'Annuler la réunion' }}</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
   </div>

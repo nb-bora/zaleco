@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiCalendarClock } from '@mdi/js'
+import { mdiMagnify, mdiCalendarClock, mdiRepeat } from '@mdi/js'
 import { DEFAULT_TIMEZONE, cityOf, zonedParts, zonedToDate } from '../../shared/utils/timezone'
+import { MAX_OCCURRENCES, recurrenceText, type Freq, type Rule } from '../../shared/utils/recurrence'
+import { addDays, weekdayIndex } from '../../shared/utils/calendar'
 
-// Planifier une réunion, ou modifier une réunion planifiée (prop `meeting`).
+// Planifier une réunion (éventuellement récurrente), ou modifier une réunion planifiée (prop `meeting`).
+// Une réunion d'une série se modifie pour « cette réunion » (date, heure, titre) ou pour « toute la série » (titre, durée, heure, invités).
 export interface MeetingItem {
   id: string, code: string, title: string | null, description: string | null, scheduledAt: string | null, durationMin: number | null
   conversationId: string | null, cancelledAt: string | null, endedAt: string | null, creatorName: string, mine: boolean
   invitees: { id: string, displayName: string, rsvp: string }[], myRsvp: string | null, recordings: number
+  seriesId?: string | null, detached?: boolean
 }
 interface OrgMember { id: string, displayName: string, email: string }
 
@@ -27,26 +31,59 @@ const invitees = ref<string[]>([])
 const busy = ref(false)
 const error = ref<string | null>(null)
 const fieldError = ref<string | null>(null)
+const scope = ref<'occurrence' | 'series'>('occurrence')
+
+// Répétition (création seulement).
+const repeat = ref(false)
+const freq = ref<Freq>('weekly')
+const interval = ref(1)
+const weekdays = ref<number[]>([])
+const endMode = ref<'count' | 'until'>('count')
+const count = ref(4)
+const until = ref('')
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180]
+const FREQS: { title: string, value: Freq }[] = [
+  { title: 'jour(s)', value: 'daily' },
+  { title: 'semaine(s)', value: 'weekly' },
+  { title: 'mois', value: 'monthly' },
+]
+// Lundi = 0, comme dans shared/utils/calendar.ts.
+const DAYS = [
+  { value: 0, short: 'Lu', long: 'lundi' }, { value: 1, short: 'Ma', long: 'mardi' }, { value: 2, short: 'Me', long: 'mercredi' },
+  { value: 3, short: 'Je', long: 'jeudi' }, { value: 4, short: 'Ve', long: 'vendredi' }, { value: 5, short: 'Sa', long: 'samedi' },
+  { value: 6, short: 'Di', long: 'dimanche' },
+]
 // Date et heure saisies sont celles du fuseau de l'utilisateur (et non celui du navigateur).
 const tz = computed(() => session.user.value?.timezone ?? DEFAULT_TIMEZONE)
 
 const editing = computed(() => !!props.meeting)
+const inSeries = computed(() => !!props.meeting?.seriesId)
+const seriesScope = computed(() => inSeries.value && scope.value === 'series')
 const others = computed(() => members.value.filter(m => m.id !== session.user.value?.id))
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
   return q ? others.value.filter(m => m.displayName.toLowerCase().includes(q) || m.email.includes(q)) : others.value
 })
 const startDate = computed(() => (date.value && time.value ? zonedToDate(date.value, time.value, tz.value) : null))
-const inPast = computed(() => !!startDate.value && startDate.value.getTime() < Date.now() - 5 * 60_000)
+const inPast = computed(() => !seriesScope.value && !!startDate.value && startDate.value.getTime() < Date.now() - 5 * 60_000)
 const minDate = computed(() => zonedParts(new Date(), tz.value).date)
+
+const rule = computed<Rule>(() => {
+  const r: Rule = { freq: freq.value, interval: Math.min(12, Math.max(1, Number(interval.value) || 1)) }
+  if (freq.value === 'weekly') r.weekdays = weekdays.value.length ? [...weekdays.value].sort((a, b) => a - b) : [weekdayIndex(date.value)]
+  if (endMode.value === 'until') r.until = until.value
+  else r.count = Math.min(MAX_OCCURRENCES, Math.max(2, Number(count.value) || 2))
+  return r
+})
+const preview = computed(() => (repeat.value && date.value && time.value ? recurrenceText(rule.value, time.value.slice(0, 5), date.value) : ''))
 
 watch(open, async (v) => {
   if (!v) return
   error.value = null
   fieldError.value = null
   search.value = ''
+  scope.value = 'occurrence'
   const m = props.meeting
   if (m) {
     const p = zonedParts(new Date(m.scheduledAt!), tz.value)
@@ -66,6 +103,13 @@ watch(open, async (v) => {
     duration.value = 60
     invitees.value = []
   }
+  repeat.value = false
+  freq.value = 'weekly'
+  interval.value = 1
+  weekdays.value = [weekdayIndex(date.value)]
+  endMode.value = 'count'
+  count.value = 4
+  until.value = addDays(date.value, 28)
   const orgId = session.currentOrg.value?.id
   if (orgId && !members.value.length) members.value = await api<OrgMember[]>(`/api/orgs/${orgId}/members`).catch(() => [])
 })
@@ -74,21 +118,56 @@ function toggle(id: string) {
   invitees.value = invitees.value.includes(id) ? invitees.value.filter(x => x !== id) : [...invitees.value, id]
 }
 
+// Au moins un jour reste coché.
+function toggleDay(d: number) {
+  if (weekdays.value.includes(d)) {
+    if (weekdays.value.length > 1) weekdays.value = weekdays.value.filter(x => x !== d)
+  } else {
+    weekdays.value = [...weekdays.value, d]
+  }
+}
+
 async function submit() {
   const orgId = session.currentOrg.value?.id
   if (!orgId || busy.value) return
   error.value = fieldError.value = null
   if (!title.value.trim()) { fieldError.value = 'Donnez un titre à la réunion.'; return }
-  if (!startDate.value) { fieldError.value = 'Choisissez la date et l\'heure.'; return }
-  if (inPast.value) { fieldError.value = 'Cette date est déjà passée.'; return }
+  if (!seriesScope.value) {
+    if (!startDate.value) { fieldError.value = 'Choisissez la date et l\'heure.'; return }
+    if (inPast.value) { fieldError.value = 'Cette date est déjà passée.'; return }
+    if (repeat.value && !editing.value && endMode.value === 'until' && until.value < date.value) {
+      fieldError.value = 'La dernière date doit être après la première réunion.'
+      return
+    }
+  }
   busy.value = true
   try {
-    const body = {
-      title: title.value.trim(), scheduledAt: startDate.value.toISOString(), durationMin: duration.value,
-      inviteeIds: invitees.value, description: description.value.trim() || (editing.value ? null : undefined),
+    const m = props.meeting
+    if (m && seriesScope.value) {
+      // Toute la série : titre, durée, heure et invités des réunions à venir.
+      await api(`/api/orgs/${orgId}/series/${m.seriesId}`, {
+        method: 'PATCH',
+        body: {
+          title: title.value.trim(), durationMin: duration.value, time: time.value.slice(0, 5),
+          description: description.value.trim() || null, inviteeIds: invitees.value,
+        },
+      })
+    } else if (m) {
+      // Une réunion : date et détails ; les invités d'une occurrence se gèrent pour toute la série.
+      const body = {
+        title: title.value.trim(), scheduledAt: startDate.value!.toISOString(), durationMin: duration.value,
+        description: description.value.trim() || null,
+        ...(m.seriesId ? {} : { inviteeIds: invitees.value }),
+      }
+      await api(`/api/orgs/${orgId}/calls/${m.id}`, { method: 'PATCH', body })
+    } else {
+      const body = {
+        title: title.value.trim(), scheduledAt: startDate.value!.toISOString(), durationMin: duration.value,
+        inviteeIds: invitees.value, description: description.value.trim() || undefined,
+        ...(repeat.value ? { recurrence: rule.value } : {}),
+      }
+      await api(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
     }
-    if (props.meeting) await api(`/api/orgs/${orgId}/calls/${props.meeting.id}`, { method: 'PATCH', body })
-    else await api(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
     open.value = false
     emit('saved')
   } catch (e) {
@@ -101,18 +180,52 @@ async function submit() {
 
 <template>
   <v-dialog v-model="open" max-width="560" scrollable>
-    <v-card :title="editing ? 'Modifier la réunion' : 'Planifier une réunion'" :prepend-icon="mdiCalendarClock">
+    <v-card :title="editing ? (inSeries ? 'Modifier la réunion récurrente' : 'Modifier la réunion') : 'Planifier une réunion'" :prepend-icon="inSeries ? mdiRepeat : mdiCalendarClock">
       <v-card-text class="px-6">
         <v-alert v-if="error" type="error" density="compact" class="mb-4" role="alert">{{ error }}</v-alert>
         <form id="zk-schedule" @submit.prevent="submit">
+          <div v-if="inSeries" class="zk-sched__scope">
+            <v-btn-toggle v-model="scope" mandatory divided variant="outlined" density="comfortable" color="primary" aria-label="Portée de la modification">
+              <v-btn value="occurrence">Cette réunion</v-btn>
+              <v-btn value="series">Toute la série</v-btn>
+            </v-btn-toggle>
+            <p class="zk-sched__hint mt-2">
+              {{ seriesScope
+                ? 'Le titre, la durée, l\'heure et les invités changent pour toutes les réunions à venir de la série. Les dates et la règle de répétition ne changent pas.'
+                : 'Seule cette date change. Elle reste liée à la série, sauf si vous la déplacez.' }}
+            </p>
+          </div>
           <v-text-field v-model="title" label="Titre" maxlength="80" variant="outlined" density="comfortable" autofocus :error-messages="fieldError && !title.trim() ? fieldError : undefined" />
-          <div class="zk-sched__when">
-            <v-text-field v-model="date" type="date" label="Date" :min="minDate" variant="outlined" density="comfortable" :error="inPast" />
+          <div class="zk-sched__when" :class="{ 'zk-sched__when--two': seriesScope }">
+            <v-text-field v-if="!seriesScope" v-model="date" type="date" label="Date" :min="minDate" variant="outlined" density="comfortable" :error="inPast" />
             <v-text-field v-model="time" type="time" label="Heure" variant="outlined" density="comfortable" :error="inPast" :hint="`Heure de ${cityOf(tz)}`" persistent-hint />
             <v-select v-model="duration" :items="DURATIONS.map(d => ({ title: d >= 60 ? `${d / 60 >= 1 && d % 60 === 0 ? d / 60 + ' h' : Math.floor(d / 60) + ' h ' + d % 60}` : `${d} min`, value: d }))" label="Durée" variant="outlined" density="comfortable" />
           </div>
           <p v-if="inPast" class="zk-sched__warn">Cette date est déjà passée.</p>
           <v-textarea v-model="description" label="Description (facultatif)" maxlength="2000" rows="2" auto-grow variant="outlined" density="comfortable" />
+
+          <template v-if="!editing">
+            <v-switch v-model="repeat" color="primary" density="comfortable" hide-details inset label="Répéter cette réunion" class="zk-sched__switch" />
+            <div v-if="repeat" class="zk-sched__rule">
+              <div class="zk-sched__row">
+                <span class="zk-sched__every">Tous les</span>
+                <v-text-field :model-value="interval" type="number" min="1" max="12" aria-label="Intervalle" variant="outlined" density="compact" hide-details class="zk-sched__num" @update:model-value="v => (interval = Number(v))" />
+                <v-select v-model="freq" :items="FREQS" aria-label="Fréquence" variant="outlined" density="compact" hide-details class="zk-sched__unit" />
+              </div>
+              <div v-if="freq === 'weekly'" class="zk-sched__days" role="group" aria-label="Jours de la semaine">
+                <v-btn v-for="d in DAYS" :key="d.value" size="small" :variant="weekdays.includes(d.value) ? 'flat' : 'tonal'" :color="weekdays.includes(d.value) ? 'primary' : undefined" :aria-label="d.long" :aria-pressed="weekdays.includes(d.value)" @click="toggleDay(d.value)">{{ d.short }}</v-btn>
+              </div>
+              <div class="zk-sched__row">
+                <v-btn-toggle v-model="endMode" mandatory divided variant="outlined" density="compact" color="primary" aria-label="Fin de la répétition">
+                  <v-btn value="count">Nombre</v-btn>
+                  <v-btn value="until">Jusqu'au</v-btn>
+                </v-btn-toggle>
+                <v-text-field v-if="endMode === 'count'" :model-value="count" type="number" min="2" :max="MAX_OCCURRENCES" aria-label="Nombre de réunions" variant="outlined" density="compact" hide-details class="zk-sched__num" @update:model-value="v => (count = Number(v))" />
+                <v-text-field v-else v-model="until" type="date" :min="date" aria-label="Dernière date" variant="outlined" density="compact" hide-details class="zk-sched__until" />
+              </div>
+              <p class="zk-sched__preview" aria-live="polite">{{ preview }}</p>
+            </div>
+          </template>
 
           <h3 class="zk-sched__h">Invités <small>({{ invitees.length }})</small></h3>
           <p class="zk-sched__hint">Chaque invité reçoit un e-mail avec l'invitation à ajouter à son agenda, puis un rappel 15 minutes avant.</p>
@@ -130,7 +243,7 @@ async function submit() {
       <v-card-actions class="px-6 pb-4">
         <v-spacer />
         <v-btn variant="text" @click="open = false">Annuler</v-btn>
-        <v-btn type="submit" form="zk-schedule" color="primary" variant="flat" :loading="busy">{{ editing ? 'Enregistrer' : 'Planifier' }}</v-btn>
+        <v-btn type="submit" form="zk-schedule" color="primary" variant="flat" :loading="busy">{{ editing ? 'Enregistrer' : repeat ? 'Planifier la série' : 'Planifier' }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -138,8 +251,18 @@ async function submit() {
 
 <style scoped lang="scss">
 .zk-sched {
-  &__when { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; @media (max-width: 520px) { grid-template-columns: 1fr 1fr; } }
+  &__scope { margin-bottom: 14px; }
+  &__when { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; @media (max-width: 520px) { grid-template-columns: 1fr 1fr; } &--two { grid-template-columns: 1fr 1fr; } }
   &__warn { color: rgb(var(--v-theme-error)); font-size: 0.8rem; margin: -10px 0 10px; }
+  &__switch { margin: 4px 0 6px; }
+  &__rule { border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 12px; padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; }
+  &__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  &__every { font-size: 0.9rem; }
+  &__num { max-width: 88px; }
+  &__unit { min-width: 150px; max-width: 180px; }
+  &__until { max-width: 200px; }
+  &__days { display: flex; gap: 6px; flex-wrap: wrap; }
+  &__preview { font-size: 0.85rem; margin: 0; opacity: 0.8; }
   &__h { font-size: 0.95rem; font-weight: 600; margin: 4px 0 2px; small { font-weight: 400; opacity: 0.6; } }
   &__hint { font-size: 0.8rem; opacity: 0.65; margin: 0 0 10px; }
   &__list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; li { display: flex; align-items: center; gap: 8px; padding: 2px 0; } }
