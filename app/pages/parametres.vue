@@ -3,6 +3,7 @@ import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
+  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy,
 } from '@mdi/js'
 import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
 
@@ -269,6 +270,45 @@ async function resendInvite(id: string) {
   }
 }
 
+// Agenda en lecture seule : le lien complet n'est affiché qu'au moment où il est créé ou renouvelé.
+const feedActive = ref(false)
+const feedUrl = ref<string | null>(null)
+const feedBusy = ref(false)
+async function loadFeed() {
+  try { feedActive.value = (await api<{ active: boolean }>('/api/calendar/subscription')).active } catch { feedActive.value = false }
+}
+async function createFeed() {
+  feedBusy.value = true
+  try {
+    const r = await api<{ url: string }>('/api/calendar/subscription', { method: 'POST' })
+    feedUrl.value = r.url
+    feedActive.value = true
+    notify('Lien créé. Copiez-le maintenant : il ne sera plus affiché.')
+  } catch (e) {
+    notify(errorMessage(e), 'error')
+  } finally {
+    feedBusy.value = false
+  }
+}
+async function revokeFeed() {
+  feedBusy.value = true
+  try {
+    await api('/api/calendar/subscription', { method: 'DELETE' })
+    feedActive.value = false
+    feedUrl.value = null
+    notify('Lien révoqué : l\'ancien abonnement ne reçoit plus rien.')
+  } catch (e) {
+    notify(errorMessage(e), 'error')
+  } finally {
+    feedBusy.value = false
+  }
+}
+async function copyFeed() {
+  if (!feedUrl.value) return
+  try { await navigator.clipboard.writeText(feedUrl.value); notify('Lien copié') } catch { notify('Copie impossible : sélectionnez le lien.', 'error') }
+}
+onMounted(loadFeed)
+
 async function revokeInvite(id: string) {
   const orgId = session.currentOrg.value?.id
   if (!orgId) return
@@ -372,6 +412,34 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
         </section>
 
         <!-- SÉCURITÉ -->
+        <div v-if="tab === 'profil'" class="zk-panel zk-card zk-card__body">
+          <div class="zk-head">
+            <span class="zk-head__icon"><v-icon :icon="mdiCalendarSyncOutline" size="20" /></span>
+            <div>
+              <h2 class="zk-head__title">Agenda en lecture seule</h2>
+              <p class="zk-muted text-body-2 mb-0">
+                Abonnez votre agenda (Google Agenda, Outlook, Apple Agenda) à ce lien : vos réunions planifiées y apparaissent et se mettent à jour.
+                Le lien est secret ; renouvelez-le ou révoquez-le à tout moment.
+              </p>
+            </div>
+          </div>
+          <v-alert v-if="feedUrl" type="warning" variant="tonal" density="compact" class="text-body-2 mb-3">
+            Copiez ce lien maintenant : il ne sera plus affiché. Renouveler le lien rend l'ancien inutilisable.
+          </v-alert>
+          <div v-if="feedUrl" class="zk-feed mb-3">
+            <code class="zk-feed__url">{{ feedUrl }}</code>
+            <v-btn variant="tonal" size="small" :prepend-icon="mdiContentCopy" @click="copyFeed">Copier</v-btn>
+          </div>
+          <p class="text-body-2 zk-muted mb-3">
+            {{ feedActive ? 'Un lien d\'abonnement est actif.' : 'Aucun lien d\'abonnement.' }}
+            Dans Google Agenda : « Autres agendas » › « À partir de l\'URL ».
+          </p>
+          <div class="d-flex flex-wrap ga-2">
+            <v-btn variant="tonal" color="primary" :loading="feedBusy" :prepend-icon="mdiLinkVariantPlus" @click="createFeed">{{ feedActive ? 'Renouveler le lien' : 'Créer le lien' }}</v-btn>
+            <v-btn v-if="feedActive" variant="text" color="error" :disabled="feedBusy" @click="revokeFeed">Révoquer</v-btn>
+          </div>
+        </div>
+
         <section v-else-if="tab === 'securite'" class="zk-sec">
           <div class="zk-overview">
             <div class="zk-overview__tile" :class="session.user.value?.emailVerified ? 'is-ok' : 'is-warn'">
@@ -784,6 +852,13 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
 }
 .zk-facts + .zk-card__body { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 
+.zk-feed {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: var(--zk-radius);
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  &__url { flex: 1 1 260px; min-width: 0; font-size: 0.8rem; overflow-wrap: anywhere; line-height: 1.5; }
+}
 .zk-fp {
   padding: 14px 16px;
   border-radius: var(--zk-radius);
