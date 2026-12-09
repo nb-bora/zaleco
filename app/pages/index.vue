@@ -112,7 +112,7 @@ const status = [
   { ok: true, text: 'Invitations à une organisation, avec ou sans compte' },
   { ok: true, text: 'Chiffrement de bout en bout des discussions directes (texte ; fichiers et groupes : à venir)' },
   { ok: true, text: 'Réunions vidéo (aperçu) : micro, caméra, partage d\'écran, main levée, réactions' },
-  { ok: false, text: 'Réunions : planification, enregistrement, salles de groupe' },
+  { ok: true, text: 'Réunions : planification avec invitations et rappels, enregistrement, salles de groupe' },
   { ok: false, text: 'Notifications, application mobile' },
 ]
 </script>
