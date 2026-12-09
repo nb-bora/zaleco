@@ -7,7 +7,14 @@ export async function assertParticipant(tx: Tx, conversationId: string, userId: 
   return { lastReadSeq: Number(m.last_read_seq) }
 }
 
-export function toMessage(r: Record<string, any>) {
+/** Appareils de chiffrement de l'utilisateur : le serveur ne renvoie que les chiffrés qui leur sont destinés. */
+export async function myDeviceIds(userId: string): Promise<Set<string>> {
+  const rows = await useDb()`SELECT id FROM e2ee_devices WHERE user_id = ${userId}`
+  return new Set(rows.map(r => r.id as string))
+}
+
+export function toMessage(r: Record<string, any>, mine?: Set<string>) {
+  const env = r.ciphertext as { v: number, sender: string, ct: Record<string, unknown> } | null
   return {
     id: r.id as string,
     seq: Number(r.seq),
@@ -15,6 +22,7 @@ export function toMessage(r: Record<string, any>) {
     senderName: r.sender_name as string,
     clientMsgId: r.client_msg_id as string,
     body: r.body as string,
+    ciphertext: env ? { v: env.v, sender: env.sender, ct: Object.fromEntries(Object.entries(env.ct).filter(([id]) => mine?.has(id))) } : null,
     createdAt: r.created_at as string,
   }
 }

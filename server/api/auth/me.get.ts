@@ -6,8 +6,9 @@ export default defineEventHandler(async (event) => {
       FROM memberships m JOIN organizations o ON o.id = m.org_id
      WHERE m.user_id = ${user.id}
      ORDER BY o.kind = 'personal' DESC, o.created_at`
+  const [av] = await useDb()`SELECT updated_at FROM user_avatars WHERE user_id = ${user.id}`
   return {
-    user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: user.emailVerified },
+    user: { id: user.id, email: user.email, displayName: user.displayName, emailVerified: user.emailVerified, avatarUrl: avatarUrl(user.id, av?.updated_at) },
     orgs: orgs.map(o => ({ id: o.id, name: o.name, kind: o.kind, role: o.role, memberCount: o.member_count })),
   }
 })

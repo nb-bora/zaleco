@@ -3,11 +3,12 @@ export interface ConversationSummary {
   id: string
   kind: 'direct' | 'group'
   title: string | null
+  e2ee?: boolean
   lastSeq: number
   lastReadSeq: number
   updatedAt: string
   members: Member[]
-  last: { body: string, senderId: string, at: string } | null
+  last: { body: string, senderId: string, at: string, seq?: number, encrypted?: boolean, attachment?: 'image' | 'audio' | 'file' | null } | null
 }
 
 /** Liste des conversations de l'organisation courante (état partagé entre les pages). */

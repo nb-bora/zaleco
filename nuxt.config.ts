@@ -48,6 +48,10 @@ export default defineNuxtConfig({
     },
     // NUXT_SMTP_URL (ex. smtp://localhost:1025 avec Mailpit, smtps://user:pass@hôte:465 en production)
     smtpUrl: '',
+    // NUXT_SMTP_CAPTURE_URL : Mailpit local, destiné aux adresses de test (voir server/utils/mail.ts).
+    smtpCaptureUrl: '',
+    // NUXT_MAIL_REPLY_TO : adresse de réponse (facultative).
+    mailReplyTo: '',
     // NUXT_MAIL_FROM : expéditeur affiché.
     mailFrom: 'ZALEKO <no-reply@zaleko.local>',
     // NUXT_PWNED_CHECK=false désactive le contrôle des fuites (HIBP) ; NUXT_REGISTER_PER_HOUR : inscriptions / IP / heure.
@@ -55,6 +59,15 @@ export default defineNuxtConfig({
     livekitUrl: '',
     livekitApiKey: '',
     livekitApiSecret: '',
+    // NUXT_LOGIN_OTP=false : coupe le code de connexion par e-mail (secours si le fournisseur d'e-mails est en panne). Activé par défaut.
+    loginOtp: true,
+    // Invitations : NUXT_INVITE_TTL_HOURS (validité du lien, 7 jours par défaut), NUXT_INVITE_DNS_CHECK=false (hors ligne),
+    // NUXT_BLOCKED_EMAIL_DOMAINS (domaines jetables supplémentaires, séparés par des virgules).
+    inviteTtlHours: 168,
+    inviteDnsCheck: true,
+    blockedEmailDomains: '',
+    // Rappels de réunion : secret du cron (Authorization: Bearer …) pour /api/cron/meeting-reminders.
+    cronSecret: '',
     pwnedCheck: true,
     registerPerHour: 10,
   },

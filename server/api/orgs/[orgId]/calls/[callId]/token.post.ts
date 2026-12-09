@@ -7,7 +7,8 @@ export default defineEventHandler(async (event) => {
   if (!/^[0-9a-f-]{36}$/.test(ref) && !/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(ref)) throw createError({ statusCode: 404, message: 'Réunion introuvable.' })
   const { publicUrl } = livekitConfig()
   const call = await withOrg(orgId, tx => loadJoinableCall(tx, ref, user.id))
-  const isHost = call.created_by === user.id || role === 'owner' || role === 'admin'
+  const isHost = isCallHost(call, user.id, role)
+  assertStarted(call, isHost)
   return {
     url: publicUrl,
     token: await roomToken(call.id, user, isHost),

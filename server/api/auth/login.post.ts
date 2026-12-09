@@ -10,7 +10,8 @@ const Body = z.object({
  * Connexion.
  * - message identique que le compte existe ou non, et même coût de calcul (pas d'énumération) ;
  * - limitation par compte (échecs consécutifs, remise à zéro après réussite) et par IP, avec Retry-After ;
- * - nouveau jeton à chaque connexion ; hachage mis à niveau si ses paramètres sont dépassés.
+ * - nouveau jeton à chaque connexion ; hachage mis à niveau si ses paramètres sont dépassés ;
+ * - mot de passe correct => épreuve + code par e-mail (voir login/verify) ; la session n'est créée qu'à la validation du code.
  */
 export default defineEventHandler(async (event) => {
   const body = await parseBody(event, Body)
@@ -27,15 +28,14 @@ export default defineEventHandler(async (event) => {
   if (needsRehash(u.password_hash))
     await db`UPDATE users SET password_hash = ${await hashPassword(body.password)} WHERE id = ${u.id}`
 
+  // Double authentification : à CHAQUE connexion, un code reçu par e-mail est exigé. Aucune session n'existe tant qu'il n'est pas validé.
+  if (useRuntimeConfig().loginOtp !== false) {
+    const challenge = await startLoginChallenge(event, { id: u.id, email: body.email, displayName: u.display_name }, body.remember, ip)
+    return { otpRequired: true as const, ...challenge }
+  }
+
   const sessionId = await createSession(event, u.id, body.remember)
   await audit(db, { actorId: u.id, action: 'session.login', target: sessionId, meta: { ip, remember: body.remember } })
-
-  // Alerte de sécurité si l'appareil est inconnu (comme Google, Microsoft, WhatsApp Web).
-  const newDevice = await touchDevice(event, u.id)
-  if (newDevice && u.email_verified_at) {
-    const l = links(event, body.email)
-    const device = describeDevice(getHeader(event, 'user-agent') ?? null)
-    runAfterResponse(event, sendMail(body.email, mails.newLogin(u.display_name, { device, ip: ip ?? 'inconnue', when: frenchDate() }, l.security, l.forgot), { userId: u.id, template: 'new_login' }))
-  }
+  await afterSignIn(event, { id: u.id, email: body.email, displayName: u.display_name, verified: !!u.email_verified_at }, ip)
   return { ok: true, displayName: u.display_name as string, emailVerified: !!u.email_verified_at }
 })

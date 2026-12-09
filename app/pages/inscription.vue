@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiEyeOffOutline, mdiEyeOutline, mdiCheckCircle, mdiCircleOutline, mdiCloseCircle, mdiAlertCircleOutline, mdiKeyboardCaps } from '@mdi/js'
+import { mdiEyeOffOutline, mdiEyeOutline, mdiCheckCircle, mdiCircleOutline, mdiCloseCircle, mdiAlertCircleOutline, mdiKeyboardCaps, mdiAccountOutline, mdiEmailOutline, mdiLockOutline } from '@mdi/js'
 
 definePageMeta({ layout: 'auth', public: true })
 useHead({ title: 'Créer un compte · ZALEKO' })
@@ -140,14 +140,14 @@ const loginLink = computed(() => ({ path: '/connexion', query: { ...(EMAIL_RE.te
 
       <div class="zk-signup__fields">
         <AuthField
-          id="su-name" ref="nameField" v-model="name" label="Nom complet" name="name" autocomplete="name"
+          id="su-name" ref="nameField" v-model="name" label="Nom complet" :prepend-inner-icon="mdiAccountOutline" name="name" autocomplete="name"
           autocapitalize="words" maxlength="80" placeholder="Awa Ngono" :disabled="busy"
           :error="touched.name ? errors.name : null" @blur="blur('name')"
           @update:model-value="touched.name && (errors.name = checkName())"
         />
 
         <AuthField
-          id="su-email" ref="emailField" v-model="email" label="Adresse e-mail" type="email"
+          id="su-email" ref="emailField" v-model="email" label="Adresse e-mail" type="email" :prepend-inner-icon="mdiEmailOutline"
           name="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false"
           placeholder="nom@exemple.com" :disabled="busy" :error="touched.email ? errors.email : null"
           @blur="blur('email')" @update:model-value="emailExists = false; touched.email && (errors.email = checkEmail())"
@@ -163,7 +163,7 @@ const loginLink = computed(() => ({ path: '/connexion', query: { ...(EMAIL_RE.te
         </AuthField>
 
         <AuthField
-          id="su-password" ref="passwordField" v-model="password" label="Mot de passe" :type="show ? 'text' : 'password'"
+          id="su-password" ref="passwordField" v-model="password" label="Mot de passe" :prepend-inner-icon="mdiLockOutline" :type="show ? 'text' : 'password'"
           name="new-password" autocomplete="new-password" :disabled="busy" :maxlength="PASSWORD_MAX"
           :error="touched.password ? errors.password : null" aria-describedby="su-password-rules"
           @blur="blur('password')" @keydown="trackCapsLock" @keyup="trackCapsLock"

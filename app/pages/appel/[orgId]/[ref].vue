@@ -2,7 +2,7 @@
 import {
   mdiMicrophone, mdiMicrophoneOff, mdiVideo, mdiVideoOff, mdiMonitorShare, mdiHandBackRight, mdiEmoticonOutline,
   mdiMessageTextOutline, mdiAccountGroupOutline, mdiPhoneHangup, mdiChevronUp, mdiContentCopy, mdiClose, mdiSend,
-  mdiVolumeHigh, mdiAlertCircleOutline, mdiLockOutline, mdiCheck, mdiArrowLeft, mdiWifiAlert,
+  mdiVolumeHigh, mdiAlertCircleOutline, mdiLockOutline, mdiCheck, mdiArrowLeft, mdiWifiAlert, mdiEmailFastOutline,
 } from '@mdi/js'
 
 definePageMeta({ layout: 'call' })
@@ -136,6 +136,31 @@ const panel = ref<'chat' | 'people' | null>(null)
 function openPanel(p: 'chat' | 'people') {
   panel.value = panel.value === p ? null : p
   room.openChat(panel.value === 'chat')
+  if (panel.value === 'people') loadMembers()
+}
+
+// Invitations par e-mail : membres de l'organisation qui ne sont pas déjà dans la réunion.
+interface OrgMember { id: string, displayName: string, email: string }
+const members = ref<OrgMember[]>([])
+const invited = ref<Set<string>>(new Set())
+const inviting = ref<string | null>(null)
+const inviteError = ref<string | null>(null)
+async function loadMembers() {
+  try { members.value = await api<OrgMember[]>(`/api/orgs/${orgId}/members`) } catch { members.value = [] }
+}
+const invitable = computed(() => members.value.filter(m => m.id !== joinInfo.value?.me.id && !people.value.some(p => p.id === m.id)))
+async function invite(m: OrgMember) {
+  if (!joinInfo.value || inviting.value) return
+  inviting.value = m.id
+  inviteError.value = null
+  try {
+    await api(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/invite`, { method: 'POST', body: { userIds: [m.id] } })
+    invited.value = new Set([...invited.value, m.id])
+  } catch (e) {
+    inviteError.value = errorMessage(e)
+  } finally {
+    inviting.value = null
+  }
 }
 const draft = ref('')
 const chatList = ref<HTMLElement | null>(null)
@@ -298,6 +323,18 @@ const insideText = computed(() => {
                 <v-icon :icon="p.mic ? mdiMicrophone : mdiMicrophoneOff" size="16" :class="{ 'text-error': !p.mic }" />
               </li>
             </ul>
+            <div v-if="invitable.length" class="zk-inv">
+              <h3>Inviter par e-mail</h3>
+              <p v-if="inviteError" class="zk-inv__err" role="alert">{{ inviteError }}</p>
+              <ul>
+                <li v-for="m in invitable" :key="m.id">
+                  <UserAvatar :id="m.id" :name="m.displayName" :size="30" />
+                  <span class="zk-people__name">{{ m.displayName }}</span>
+                  <v-icon v-if="invited.has(m.id)" :icon="mdiCheck" size="18" color="success" aria-label="Invitation envoyée" />
+                  <button v-else type="button" class="zk-inv__btn" :disabled="inviting === m.id" @click="invite(m)"><v-icon :icon="mdiEmailFastOutline" size="15" /> Inviter</button>
+                </li>
+              </ul>
+            </div>
           </template>
         </aside>
       </div>
@@ -403,6 +440,7 @@ const insideText = computed(() => {
   &__form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #e4e8e6; input { flex: 1; min-width: 0; border: 0; background: #f0f3f1; border-radius: 20px; padding: 0 14px; height: 40px; outline: none; font-size: 0.9rem; &:focus { box-shadow: 0 0 0 2px #0b6e4f; } } .zk-icon { color: #0b6e4f; } }
 }
 .zk-invite { padding: 8px 18px 12px; font-size: 0.85rem; color: #4a5550; &__btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #cfd8d4; background: #f6f8f7; border-radius: 8px; padding: 8px 12px; font-family: ui-monospace, monospace; cursor: pointer; color: #1a1f1d; &:hover { background: #eef2f0; } } }
+.zk-inv { padding: 0 18px 16px; border-top: 1px solid #e4e8e6; h3 { margin: 14px 0 6px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7570; } ul { list-style: none; margin: 0; padding: 0; li { display: flex; align-items: center; gap: 10px; padding: 6px 0; } } &__err { color: #b3261e; font-size: 0.8rem; margin: 0 0 6px; } &__btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #cfd8d4; background: #f6f8f7; border-radius: 16px; padding: 3px 11px; font-size: 0.8rem; cursor: pointer; color: #0b6e4f; &:hover:not(:disabled) { background: #eaf5ef; } &:disabled { opacity: 0.5; } } }
 .zk-people { list-style: none; margin: 0; padding: 4px 12px 16px; overflow-y: auto; li { display: flex; align-items: center; gap: 10px; padding: 8px 6px; } &__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; small { opacity: 0.6; } } }
 
 /* Barre de commandes */

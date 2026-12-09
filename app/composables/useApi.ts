@@ -14,6 +14,11 @@ export function errorMessage(e: unknown): string {
   return 'Connexion au serveur impossible. Vérifiez votre réseau.'
 }
 
+/** Code applicatif de l'erreur (ex. ALREADY_PENDING, DISPOSABLE_DOMAIN), quand le serveur en fournit un. */
+export function codeOf(e: unknown): string | undefined {
+  return (e as { data?: { data?: { code?: string } } })?.data?.data?.code
+}
+
 export function statusOf(e: unknown): number | undefined {
   return (e as { statusCode?: number })?.statusCode
 }

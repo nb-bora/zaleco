@@ -38,7 +38,7 @@ try {
       REVOKE UPDATE, DELETE ON audit_log FROM zaleko_app;
       REVOKE ALL ON schema_migrations FROM zaleko_app;
       GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO zaleko_app;
-      GRANT EXECUTE ON FUNCTION app_current_org() TO zaleko_app;`)
+      GRANT EXECUTE ON FUNCTION app_current_org(), app_current_invite(), app_current_email() TO zaleko_app;`)
     console.log('rôle zaleko_app prêt')
   }
 

@@ -2,16 +2,20 @@
 import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
+  mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
 } from '@mdi/js'
 
 useHead({ title: 'Paramètres · ZALEKO' })
 
 interface SessionRow { id: string, userAgent: string | null, ip: string | null, createdAt: string, lastSeenAt: string, current: boolean }
-interface OrgMember { id: string, displayName: string, email: string, role: 'owner' | 'admin' | 'member', joinedAt: string }
+interface OrgMember { id: string, displayName: string, email: string, role: 'owner' | 'admin' | 'member', joinedAt: string, avatarUrl?: string | null }
+
+interface InviteRow { id: string, email: string, role: 'admin' | 'member', status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'REVOKED', delivery: 'pending' | 'sent' | 'failed', invitedBy: string | null, createdAt: string, expiresAt: string, lastSentAt: string, sends: number }
 
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const e2ee = useE2ee()
 
 const tabs = [
   { value: 'profil', label: 'Profil', icon: mdiAccountOutline },
@@ -43,6 +47,56 @@ async function saveProfile() {
     notify(errorMessage(e), 'error')
   } finally {
     savingProfile.value = false
+  }
+}
+
+// ---------------------------------------------------------------- photo de profil
+const photoInput = ref<HTMLInputElement | null>(null)
+const photoBusy = ref(false)
+const PHOTO_SIZE = 256
+/** Recadre au carré et réduit à 256 px : l'image envoyée pèse quelques dizaines de Ko, quelle que soit la photo d'origine. */
+async function toSquare(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file)
+  const side = Math.min(bmp.width, bmp.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = PHOTO_SIZE
+  const ctx = canvas.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE)
+  bmp.close()
+  const blob = await new Promise<Blob | null>(res => canvas.toBlob(res, 'image/jpeg', 0.88))
+  if (!blob) throw new Error('encode')
+  return blob
+}
+async function onPhotoPicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!file.type.startsWith('image/')) return notify('Choisissez une image (JPEG, PNG ou WebP).', 'error')
+  if (file.size > 15 * 1024 * 1024) return notify('Image trop lourde (15 Mo maximum).', 'error')
+  photoBusy.value = true
+  try {
+    const blob = await toSquare(file)
+    await api('/api/auth/me/avatar', { method: 'PUT', body: blob, headers: { 'Content-Type': 'image/jpeg' } })
+    await session.refresh()
+    notify('Photo de profil mise à jour')
+  } catch (err) {
+    notify(err instanceof Error && err.message === 'encode' || err instanceof DOMException ? 'Cette image ne peut pas être lue.' : errorMessage(err), 'error')
+  } finally {
+    photoBusy.value = false
+  }
+}
+async function removePhoto() {
+  photoBusy.value = true
+  try {
+    await api('/api/auth/me/avatar', { method: 'DELETE' })
+    await session.refresh()
+    notify('Photo supprimée')
+  } catch (err) {
+    notify(errorMessage(err), 'error')
+  } finally {
+    photoBusy.value = false
   }
 }
 
@@ -102,6 +156,23 @@ async function changePassword() {
   }
 }
 
+const sortedSessions = computed(() => [...sessions.value].sort((a, b) => Number(b.current) - Number(a.current)))
+const otherSessions = computed(() => sessions.value.filter(x => !x.current))
+const revokingOthers = ref(false)
+async function revokeOthers() {
+  revokingOthers.value = true
+  try {
+    await Promise.all(otherSessions.value.map(x => api(`/api/auth/sessions/${x.id}`, { method: 'DELETE' })))
+    notify('Les autres appareils ont été déconnectés')
+  } catch (e) {
+    notify(errorMessage(e), 'error')
+  } finally {
+    revokingOthers.value = false
+    loadSessions()
+  }
+}
+const initialOf = (email: string) => (email.trim()[0] ?? '?').toUpperCase()
+
 const isMobileUa = (ua: string | null) => !!ua && /Android|iPhone|iPad|Mobile/.test(ua)
 
 // ---------------------------------------------------------------- organisation
@@ -125,35 +196,98 @@ async function loadMembers() {
     membersState.value = 'error'
   }
 }
+// ---------------------------------------------------------------- invitations
+const invitations = ref<InviteRow[]>([])
+const invitationsState = ref<'loading' | 'ready' | 'error'>('loading')
+const feedback = ref<{ kind: 'success' | 'info' | 'warning' | 'error', text: string, resendId?: string } | null>(null)
+const busyInvite = ref<string | null>(null)
+const statusLabel: Record<InviteRow['status'], string> = { PENDING: 'En attente', ACCEPTED: 'Acceptée', REJECTED: 'Refusée', EXPIRED: 'Expirée', REVOKED: 'Annulée' }
+const statusColor: Record<InviteRow['status'], string | undefined> = { PENDING: 'warning', ACCEPTED: 'success', REJECTED: undefined, EXPIRED: undefined, REVOKED: undefined }
+const pendingCount = computed(() => invitations.value.filter(i => i.status === 'PENDING').length)
+const canInviteAdmin = computed(() => session.currentOrg.value?.role === 'owner')
+const roleItems = computed(() => [{ title: 'Membre', value: 'member' }, ...(canInviteAdmin.value ? [{ title: 'Administrateur', value: 'admin' }] : [])])
+
+async function loadInvitations() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId || !session.canManage.value) return
+  invitationsState.value = 'loading'
+  try {
+    invitations.value = await api<InviteRow[]>(`/api/orgs/${orgId}/invitations`)
+    invitationsState.value = 'ready'
+  } catch {
+    invitationsState.value = 'error'
+  }
+}
+
 async function invite() {
   const orgId = session.currentOrg.value?.id
-  if (!orgId || !inviteEmail.value.trim()) return
+  const email = inviteEmail.value.trim()
+  if (!orgId || !email) return
   inviting.value = true
-  inviteError.value = null
+  feedback.value = null
   try {
-    const added = await api<{ displayName: string }>(`/api/orgs/${orgId}/members`, { method: 'POST', body: { email: inviteEmail.value, role: inviteRole.value } })
+    const r = await api<{ email: string, delivery: 'sent' | 'failed', expiresAt: string }>(`/api/orgs/${orgId}/invitations`, { method: 'POST', body: { email, role: inviteRole.value } })
     inviteEmail.value = ''
-    notify(`${added.displayName} a rejoint l'organisation`)
-    await Promise.all([loadMembers(), session.refresh()])
+    feedback.value = r.delivery === 'sent'
+      ? { kind: 'success', text: `Invitation envoyée à ${r.email}. Elle reste valable jusqu'au ${new Date(r.expiresAt).toLocaleDateString('fr-FR')}.` }
+      : { kind: 'warning', text: `L'invitation pour ${r.email} est créée, mais l'e-mail n'a pas pu partir. Utilisez « Renvoyer » dans la liste ci-dessous.` }
+    await loadInvitations()
   } catch (e) {
-    inviteError.value = errorMessage(e)
+    const code = codeOf(e)
+    const data = (e as { data?: { data?: { invitationId?: string } } })?.data?.data
+    feedback.value = {
+      kind: code === 'ALREADY_PENDING' || code === 'ALREADY_MEMBER' ? 'info' : 'error',
+      text: errorMessage(e),
+      resendId: code === 'ALREADY_PENDING' ? data?.invitationId : undefined,
+    }
   } finally {
     inviting.value = false
   }
 }
 
+async function resendInvite(id: string) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  busyInvite.value = id
+  try {
+    const r = await api<{ delivery: 'sent' | 'failed' }>(`/api/orgs/${orgId}/invitations/${id}/resend`, { method: 'POST' })
+    feedback.value = r.delivery === 'sent' ? { kind: 'success', text: 'Invitation renvoyée avec un nouveau lien. L\'ancien ne fonctionne plus.' } : { kind: 'warning', text: 'Le nouvel e-mail n\'a pas pu partir. Réessayez dans un instant.' }
+    await loadInvitations()
+  } catch (e) {
+    feedback.value = { kind: 'error', text: errorMessage(e) }
+  } finally {
+    busyInvite.value = null
+  }
+}
+
+async function revokeInvite(id: string) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  busyInvite.value = id
+  try {
+    await api(`/api/orgs/${orgId}/invitations/${id}`, { method: 'DELETE' })
+    feedback.value = { kind: 'info', text: 'Invitation annulée : son lien ne fonctionne plus.' }
+    await loadInvitations()
+  } catch (e) {
+    feedback.value = { kind: 'error', text: errorMessage(e) }
+  } finally {
+    busyInvite.value = null
+  }
+}
+
 watch(tab, (t) => {
   if (t === 'securite') loadSessions()
-  if (t === 'organisation') loadMembers()
+  if (t === 'organisation') { loadMembers(); loadInvitations() }
 }, { immediate: true })
-watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && loadMembers())
+watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisation') { feedback.value = null; loadMembers(); loadInvitations() } })
 </script>
 
 <template>
   <div class="zk-settings">
-    <header class="mb-6">
+    <header class="zk-settings__header">
+      <div class="zk-eyebrow mb-2">Compte</div>
       <h1 class="text-h4">Paramètres</h1>
-      <p class="zk-muted mt-1 mb-0">Votre profil, vos appareils et votre organisation.</p>
+      <p class="zk-muted mt-2 mb-0">Gérez votre profil, la sécurité de vos appareils et votre organisation.</p>
     </header>
 
     <div class="zk-settings__layout">
@@ -162,117 +296,260 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
           v-for="t in tabs" :key="t.value" type="button" class="zk-settings__tab" :class="{ 'is-active': tab === t.value }"
           :aria-current="tab === t.value ? 'page' : undefined" @click="tab = t.value"
         >
-          <v-icon :icon="t.icon" size="20" />
+          <v-icon :icon="t.icon" size="20" class="zk-settings__tab-icon" />
           <span>{{ t.label }}</span>
         </button>
       </nav>
 
       <div class="zk-settings__content">
         <!-- PROFIL -->
-        <section v-if="tab === 'profil'" class="zk-panel pa-6">
-          <h2 class="text-h6 mb-1">Profil</h2>
-          <p class="zk-muted text-body-2 mb-6">Votre nom est visible par les membres de vos organisations.</p>
-          <div class="d-flex align-center ga-4 mb-6">
-            <UserAvatar :id="session.user.value?.id" :name="displayName || '?'" :size="64" />
-            <div>
-              <div class="font-weight-semibold">{{ displayName || '—' }}</div>
-              <div class="text-body-2 zk-muted d-flex align-center ga-1">
-                {{ session.user.value?.email }}
-                <v-icon v-if="session.user.value?.emailVerified" :icon="mdiCheckDecagram" color="success" size="16" aria-label="Adresse vérifiée" title="Adresse vérifiée" />
+        <section v-if="tab === 'profil'" class="zk-panel zk-card">
+          <div class="zk-hero">
+            <div class="zk-photo">
+              <UserAvatar :id="session.user.value?.id" :name="displayName || '?'" :src="session.user.value?.avatarUrl" :size="88" class="zk-hero__avatar" />
+              <button type="button" class="zk-photo__btn" :disabled="photoBusy" aria-label="Changer la photo de profil" @click="photoInput?.click()">
+                <v-progress-circular v-if="photoBusy" indeterminate size="18" width="2" />
+                <v-icon v-else :icon="mdiCameraOutline" size="18" />
+              </button>
+              <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onPhotoPicked">
+            </div>
+            <div class="min-w-0 flex-1-1">
+              <div class="zk-hero__name text-truncate">{{ displayName || '—' }}</div>
+              <div class="text-body-2 zk-muted d-flex align-center ga-1 flex-wrap">
+                <span class="text-truncate">{{ session.user.value?.email }}</span>
+                <v-chip v-if="session.user.value?.emailVerified" size="x-small" color="success" variant="tonal" :prepend-icon="mdiCheckDecagram">Vérifiée</v-chip>
+              </div>
+              <div class="d-flex ga-2 mt-3 flex-wrap">
+                <v-btn size="small" variant="tonal" :prepend-icon="mdiCameraOutline" :loading="photoBusy" @click="photoInput?.click()">{{ session.user.value?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo' }}</v-btn>
+                <v-btn v-if="session.user.value?.avatarUrl" size="small" variant="text" color="error" :prepend-icon="mdiTrashCanOutline" :disabled="photoBusy" @click="removePhoto">Supprimer</v-btn>
               </div>
             </div>
           </div>
-          <v-form class="zk-settings__form" @submit.prevent="saveProfile">
-            <v-text-field v-model="displayName" label="Nom complet" maxlength="80" />
-            <v-text-field :model-value="session.user.value?.email" label="Adresse e-mail" disabled hint="La modification de l'adresse n'est pas encore disponible." persistent-hint />
-            <div class="d-flex justify-end mt-2">
-              <v-btn color="primary" type="submit" :loading="savingProfile" :disabled="!profileDirty">Enregistrer</v-btn>
+          <div class="zk-facts">
+            <div class="zk-fact">
+              <span class="zk-eyebrow">Adresse e-mail</span>
+              <strong :class="session.user.value?.emailVerified ? 'text-success' : 'text-warning'">{{ session.user.value?.emailVerified ? 'Vérifiée' : 'Non vérifiée' }}</strong>
             </div>
-          </v-form>
+            <div class="zk-fact">
+              <span class="zk-eyebrow">Espace actuel</span>
+              <strong class="text-truncate">{{ session.currentOrg.value?.name ?? '—' }}</strong>
+            </div>
+            <div class="zk-fact">
+              <span class="zk-eyebrow">Votre rôle</span>
+              <strong>{{ roleLabel[session.currentOrg.value?.role ?? 'member'] }}</strong>
+            </div>
+          </div>
+          <div class="zk-card__body">
+            <div class="zk-head">
+              <span class="zk-head__icon"><v-icon :icon="mdiAccountOutline" size="20" /></span>
+              <div>
+                <h2 class="zk-head__title">Informations personnelles</h2>
+                <p class="zk-muted text-body-2 mb-0">Votre nom est visible par les membres de vos organisations.</p>
+              </div>
+            </div>
+            <v-form class="zk-settings__form zk-settings__form--2col" @submit.prevent="saveProfile">
+              <v-text-field v-model="displayName" label="Nom complet" maxlength="80" />
+              <v-text-field :model-value="session.user.value?.email" label="Adresse e-mail" disabled hint="La modification de l'adresse n'est pas encore disponible." persistent-hint />
+              <div class="zk-actions zk-span">
+                <span v-if="profileDirty" class="text-caption zk-muted">Modifications non enregistrées</span>
+                <v-btn color="primary" type="submit" :loading="savingProfile" :disabled="!profileDirty">Enregistrer</v-btn>
+              </div>
+            </v-form>
+          </div>
         </section>
 
         <!-- SÉCURITÉ -->
-        <section v-else-if="tab === 'securite'" class="d-flex flex-column ga-5">
-          <div class="zk-panel pa-6">
-            <h2 class="text-h6 mb-1">Mot de passe</h2>
-            <p class="zk-muted text-body-2 mb-6">Après la modification, vos autres appareils sont déconnectés et un e-mail de confirmation vous est envoyé.</p>
-            <form class="zk-settings__form" novalidate @submit.prevent="changePassword">
-              <input type="email" name="username" autocomplete="username" :value="session.user.value?.email" hidden readonly>
-              <AuthField id="pwd-current" v-model="pwd.current" label="Mot de passe actuel" :type="pwd.show ? 'text' : 'password'" autocomplete="current-password" :error="pwdErrors.current" :disabled="pwd.busy" @update:model-value="pwdErrors.current = null" />
-              <AuthField id="pwd-new" v-model="pwd.next" class="mt-4" label="Nouveau mot de passe" :type="pwd.show ? 'text' : 'password'" autocomplete="new-password" :error="pwdErrors.next" :disabled="pwd.busy" @update:model-value="pwdErrors.next = null" @blur="pwd.touched = true">
-                <template #append-inner>
-                  <button type="button" class="zk-eye" :aria-pressed="pwd.show" :aria-label="pwd.show ? 'Masquer les mots de passe' : 'Afficher les mots de passe'" @click="pwd.show = !pwd.show">
-                    <v-icon :icon="pwd.show ? mdiEyeOffOutline : mdiEyeOutline" size="20" />
-                  </button>
-                </template>
-                <template #below>
-                  <AuthPasswordMeter :password="pwd.next" :name="session.user.value?.displayName ?? ''" :email="session.user.value?.email ?? ''" :touched="pwd.touched" />
-                </template>
-              </AuthField>
-              <div class="d-flex justify-end mt-6">
+        <section v-else-if="tab === 'securite'" class="zk-sec">
+          <div class="zk-overview">
+            <div class="zk-overview__tile" :class="session.user.value?.emailVerified ? 'is-ok' : 'is-warn'">
+              <span class="zk-overview__icon"><v-icon :icon="mdiCheckDecagram" size="22" /></span>
+              <div><div class="zk-eyebrow">E-mail</div><strong>{{ session.user.value?.emailVerified ? 'Adresse vérifiée' : 'Non vérifiée' }}</strong></div>
+            </div>
+            <div class="zk-overview__tile">
+              <span class="zk-overview__icon"><v-icon :icon="mdiLaptop" size="22" /></span>
+              <div><div class="zk-eyebrow">Appareils</div><strong>{{ sessionsState === 'ready' ? `${sessions.length} connecté${sessions.length > 1 ? 's' : ''}` : '—' }}</strong></div>
+            </div>
+            <div class="zk-overview__tile">
+              <span class="zk-overview__icon"><v-icon :icon="mdiShieldLockOutline" size="22" /></span>
+              <div><div class="zk-eyebrow">Connexion</div><strong>Mot de passe</strong></div>
+            </div>
+          </div>
+
+          <!-- Mot de passe -->
+          <div class="zk-panel zk-card">
+            <form novalidate @submit.prevent="changePassword">
+              <div class="zk-card__body">
+                <div class="zk-head">
+                  <span class="zk-head__icon"><v-icon :icon="mdiShieldLockOutline" size="20" /></span>
+                  <div>
+                    <h2 class="zk-head__title">Mot de passe</h2>
+                    <p class="zk-muted text-body-2 mb-0">Choisissez une phrase longue et unique, que vous n'utilisez nulle part ailleurs.</p>
+                  </div>
+                </div>
+                <input type="email" name="username" autocomplete="username" :value="session.user.value?.email" hidden readonly>
+                <div class="zk-pwd">
+                  <AuthField id="pwd-current" v-model="pwd.current" label="Mot de passe actuel" :type="pwd.show ? 'text' : 'password'" autocomplete="current-password" :error="pwdErrors.current" :disabled="pwd.busy" @update:model-value="pwdErrors.current = null" />
+                  <AuthField id="pwd-new" v-model="pwd.next" label="Nouveau mot de passe" :type="pwd.show ? 'text' : 'password'" autocomplete="new-password" :error="pwdErrors.next" :disabled="pwd.busy" @update:model-value="pwdErrors.next = null" @blur="pwd.touched = true">
+                    <template #append-inner>
+                      <button type="button" class="zk-eye" :aria-pressed="pwd.show" :aria-label="pwd.show ? 'Masquer les mots de passe' : 'Afficher les mots de passe'" @click="pwd.show = !pwd.show">
+                        <v-icon :icon="pwd.show ? mdiEyeOffOutline : mdiEyeOutline" size="20" />
+                      </button>
+                    </template>
+                    <template #below>
+                      <AuthPasswordMeter :password="pwd.next" :name="session.user.value?.displayName ?? ''" :email="session.user.value?.email ?? ''" :touched="pwd.touched" />
+                    </template>
+                  </AuthField>
+                </div>
+              </div>
+              <div class="zk-card__foot">
+                <p class="zk-card__note"><v-icon :icon="mdiInformationOutline" size="16" /> Vos autres appareils seront déconnectés et un e-mail de confirmation vous sera envoyé.</p>
                 <v-btn color="primary" type="submit" :loading="pwd.busy">Modifier le mot de passe</v-btn>
               </div>
             </form>
           </div>
-          <div class="zk-panel pa-6">
-          <h2 class="text-h6 mb-1">Appareils connectés</h2>
-          <p class="zk-muted text-body-2 mb-6">Déconnectez un appareil perdu ou que vous ne reconnaissez pas : l'effet est immédiat.</p>
 
-          <div v-if="sessionsState === 'loading'"><v-skeleton-loader v-for="i in 2" :key="i" type="list-item-avatar-two-line" /></div>
-          <EmptyState v-else-if="sessionsState === 'error'" :icon="mdiAlertCircleOutline" tone="error" title="Chargement impossible">
-            <v-btn variant="tonal" @click="loadSessions">Réessayer</v-btn>
-          </EmptyState>
-          <ul v-else class="zk-devices">
-            <li v-for="s in sessions" :key="s.id" class="zk-devices__item">
-              <span class="zk-devices__icon"><v-icon :icon="isMobileUa(s.userAgent) ? mdiCellphone : mdiLaptop" /></span>
-              <div class="flex-1-1 min-w-0">
-                <div class="d-flex align-center ga-2 flex-wrap">
-                  <span class="font-weight-semibold">{{ describeDevice(s.userAgent) }}</span>
-                  <v-chip v-if="s.current" size="x-small" color="success" variant="tonal" :prepend-icon="mdiCheck">Cet appareil</v-chip>
+          <!-- Appareils -->
+          <div class="zk-panel zk-card">
+            <div class="zk-card__body zk-card__body--tight">
+              <div class="zk-head mb-0">
+                <span class="zk-head__icon"><v-icon :icon="mdiCellphone" size="20" /></span>
+                <div class="flex-1-1 min-w-0">
+                  <h2 class="zk-head__title">Appareils connectés <span v-if="sessionsState === 'ready'" class="zk-count">{{ sessions.length }}</span></h2>
+                  <p class="zk-muted text-body-2 mb-0">Déconnectez un appareil perdu ou inconnu : l'effet est immédiat.</p>
                 </div>
-                <div class="text-caption zk-muted">
-                  Dernière activité {{ formatListDate(s.lastSeenAt) }}<template v-if="s.ip"> · {{ s.ip }}</template>
-                  · connecté le {{ new Date(s.createdAt).toLocaleDateString('fr-FR') }}
-                </div>
+                <v-btn v-if="otherSessions.length" class="flex-none" size="small" variant="tonal" color="error" :loading="revokingOthers" @click="revokeOthers">Déconnecter les autres</v-btn>
               </div>
-              <v-btn
-                :variant="s.current ? 'text' : 'tonal'" :color="s.current ? undefined : 'error'" size="small" :prepend-icon="mdiLogout"
-                :loading="revoking === s.id" @click="revoke(s)"
-              >
-                {{ s.current ? 'Se déconnecter' : 'Déconnecter' }}
-              </v-btn>
-            </li>
-          </ul>
+            </div>
+
+            <div v-if="sessionsState === 'loading'" class="zk-card__body pt-0"><v-skeleton-loader v-for="i in 2" :key="i" type="list-item-avatar-two-line" /></div>
+            <div v-else-if="sessionsState === 'error'" class="zk-card__body">
+              <EmptyState :icon="mdiAlertCircleOutline" tone="error" title="Chargement impossible">
+                <v-btn variant="tonal" @click="loadSessions">Réessayer</v-btn>
+              </EmptyState>
+            </div>
+            <ul v-else class="zk-devices">
+              <li v-for="s in sortedSessions" :key="s.id" class="zk-devices__item" :class="{ 'is-current': s.current }">
+                <span class="zk-devices__icon"><v-icon :icon="isMobileUa(s.userAgent) ? mdiCellphone : mdiLaptop" size="22" /></span>
+                <div class="flex-1-1 min-w-0">
+                  <div class="d-flex align-center ga-2 flex-wrap">
+                    <span class="font-weight-semibold">{{ describeDevice(s.userAgent) }}</span>
+                    <v-chip v-if="s.current" size="x-small" color="success" variant="flat" :prepend-icon="mdiCheck">Cet appareil</v-chip>
+                  </div>
+                  <div class="zk-devices__meta text-caption zk-muted">
+                    <span>Activité {{ formatListDate(s.lastSeenAt) }}</span>
+                    <span v-if="s.ip">IP {{ s.ip }}</span>
+                    <span>Connecté le {{ new Date(s.createdAt).toLocaleDateString('fr-FR') }}</span>
+                  </div>
+                </div>
+                <v-btn
+                  :variant="s.current ? 'text' : 'outlined'" :color="s.current ? undefined : 'error'" size="small" :prepend-icon="mdiLogout"
+                  :loading="revoking === s.id" @click="revoke(s)"
+                >
+                  {{ s.current ? 'Se déconnecter' : 'Déconnecter' }}
+                </v-btn>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Chiffrement de bout en bout -->
+          <div class="zk-panel zk-card zk-card__body">
+            <div class="zk-head">
+              <span class="zk-head__icon"><v-icon :icon="mdiShieldLockOutline" size="20" /></span>
+              <div>
+                <h2 class="zk-head__title">Chiffrement de bout en bout</h2>
+                <p class="zk-muted text-body-2 mb-0">
+                  Les discussions directes chiffrées ne sont lisibles que sur les appareils des deux personnes. Les clés sont stockées dans ce navigateur :
+                  si vous videz ses données ou changez d'appareil, l'historique chiffré n'est pas récupérable (pas de sauvegarde pour l'instant).
+                </p>
+              </div>
+            </div>
+            <div v-if="e2ee.state.value === 'ready' && e2ee.fingerprint.value" class="zk-fp">
+              <div class="zk-eyebrow mb-1">Empreinte de cet appareil</div>
+              <code>{{ e2ee.fingerprint.value }}</code>
+              <p class="text-caption zk-muted mt-2 mb-0">Comparez-la avec votre interlocuteur (appel, en personne) pour vérifier qu'aucune clé n'a été substituée.</p>
+            </div>
+            <v-alert v-else-if="e2ee.state.value === 'error'" type="warning" variant="tonal" density="compact" class="text-body-2">
+              Le chiffrement n'a pas pu démarrer dans ce navigateur. Vos nouvelles discussions directes resteront en clair.
+            </v-alert>
+            <p v-else class="zk-muted text-body-2 mb-0">Préparation de l'appareil…</p>
           </div>
         </section>
 
         <!-- ORGANISATION -->
         <section v-else class="d-flex flex-column ga-5">
-          <div class="zk-panel pa-6">
-            <div class="d-flex align-start justify-space-between ga-4 flex-wrap mb-6">
-              <div>
+          <div class="zk-panel zk-card">
+            <div class="zk-hero zk-hero--org">
+              <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiDomain" size="28" /></span>
+              <div class="min-w-0 flex-1-1">
                 <div class="zk-eyebrow mb-1">{{ session.currentOrg.value?.kind === 'personal' ? 'Espace personnel' : 'Organisation' }}</div>
-                <h2 class="text-h6">{{ session.currentOrg.value?.name }}</h2>
-                <p class="zk-muted text-body-2 mb-0">Votre rôle : {{ roleLabel[session.currentOrg.value?.role ?? 'member'] }}</p>
+                <h2 class="zk-hero__name text-truncate">{{ session.currentOrg.value?.name }}</h2>
+                <v-chip class="mt-2" size="small" variant="tonal" color="primary">{{ roleLabel[session.currentOrg.value?.role ?? 'member'] }}</v-chip>
               </div>
               <v-btn variant="tonal" :prepend-icon="mdiPlus" @click="newOrgDialog = true">Nouvelle organisation</v-btn>
             </div>
+            <div class="zk-facts">
+              <div class="zk-fact"><span class="zk-eyebrow">Membres</span><strong class="zk-tabular">{{ membersState === 'ready' ? members.length : '—' }}</strong></div>
+              <div v-if="session.canManage.value" class="zk-fact"><span class="zk-eyebrow">Invitations en attente</span><strong class="zk-tabular">{{ invitationsState === 'ready' ? pendingCount : '—' }}</strong></div>
+              <div class="zk-fact"><span class="zk-eyebrow">Votre rôle</span><strong>{{ roleLabel[session.currentOrg.value?.role ?? 'member'] }}</strong></div>
+            </div>
 
-            <template v-if="session.canManage.value">
-              <h3 class="text-subtitle-1 font-weight-semibold mb-1">Ajouter un membre</h3>
-              <p class="zk-muted text-body-2 mb-4">La personne doit déjà avoir un compte ZALEKO (elle est prévenue par e-mail).</p>
-              <v-form class="zk-invite" @submit.prevent="invite">
-                <v-text-field v-model="inviteEmail" label="Adresse e-mail" type="email" inputmode="email" :prepend-inner-icon="mdiAccountPlusOutline" />
-                <v-select v-model="inviteRole" :items="[{ title: 'Membre', value: 'member' }, { title: 'Administrateur', value: 'admin' }]" label="Rôle" />
-                <v-btn color="primary" type="submit" size="large" :loading="inviting" :disabled="!inviteEmail.trim()">Ajouter</v-btn>
+            <div v-if="session.canManage.value" class="zk-card__body">
+              <h3 class="text-subtitle-1 font-weight-semibold mb-1">Inviter une personne</h3>
+              <p class="zk-muted text-body-2 mb-4">
+                Elle reçoit un lien par e-mail, qu'elle ait déjà un compte ZALEKO ou non. Sans compte, elle en crée un en quelques secondes
+                puis rejoint l'organisation automatiquement.
+              </p>
+              <v-form class="zk-invite zk-invite--box" @submit.prevent="invite">
+                <v-text-field v-model="inviteEmail" label="Adresse e-mail" type="email" inputmode="email" autocomplete="off" :prepend-inner-icon="mdiEmailFastOutline" @update:model-value="feedback = null" />
+                <v-select v-model="inviteRole" :items="roleItems" label="Rôle" />
+                <v-btn color="primary" type="submit" size="large" :prepend-icon="mdiSend" :loading="inviting" :disabled="!inviteEmail.trim()">Inviter</v-btn>
               </v-form>
-              <v-alert v-if="inviteError" type="error" density="compact" class="mt-3">{{ inviteError }}</v-alert>
-            </template>
+              <v-alert v-if="feedback" :type="feedback.kind" density="compact" variant="tonal" class="mt-3" role="status">
+                {{ feedback.text }}
+                <template v-if="feedback.resendId" #append>
+                  <v-btn size="small" variant="text" :loading="busyInvite === feedback.resendId" @click="resendInvite(feedback.resendId!)">Renvoyer</v-btn>
+                </template>
+              </v-alert>
+            </div>
           </div>
 
-          <div class="zk-panel pa-6">
-            <h3 class="text-subtitle-1 font-weight-semibold mb-4">
-              Membres <span class="zk-subtle">· {{ members.length }}</span>
+          <div v-if="session.canManage.value" class="zk-panel zk-card zk-card__body">
+            <h3 class="zk-list-title">
+              Invitations <span v-if="pendingCount" class="zk-count zk-count--warn">{{ pendingCount }} en attente</span>
+            </h3>
+            <div v-if="invitationsState === 'loading'"><v-skeleton-loader v-for="i in 2" :key="i" type="list-item-two-line" /></div>
+            <EmptyState v-else-if="invitationsState === 'error'" :icon="mdiAlertCircleOutline" tone="error" title="Chargement impossible">
+              <v-btn variant="tonal" @click="loadInvitations">Réessayer</v-btn>
+            </EmptyState>
+            <div v-else-if="!invitations.length" class="zk-empty">
+              <v-icon :icon="mdiEmailFastOutline" size="28" />
+              <span>Aucune invitation pour l'instant.</span>
+            </div>
+            <ul v-else class="zk-invitations">
+              <li v-for="i in invitations" :key="i.id" :class="{ 'is-inactive': i.status !== 'PENDING' }">
+                <span class="zk-initial">{{ initialOf(i.email) }}</span>
+                <div class="flex-1-1 min-w-0">
+                  <div class="font-weight-semibold text-truncate">{{ i.email }}</div>
+                  <div class="text-caption zk-muted">
+                    {{ i.role === 'admin' ? 'Administrateur' : 'Membre' }} · invité le {{ new Date(i.createdAt).toLocaleDateString('fr-FR') }}
+                    <template v-if="i.status === 'PENDING'"> · expire le {{ new Date(i.expiresAt).toLocaleDateString('fr-FR') }}</template>
+                  </div>
+                  <div v-if="i.delivery === 'failed' && i.status === 'PENDING'" class="text-caption text-error d-flex align-center ga-1">
+                    <v-icon :icon="mdiEmailAlertOutline" size="14" /> L'e-mail n'a pas pu être remis
+                  </div>
+                </div>
+                <v-chip size="small" variant="tonal" :color="statusColor[i.status]">{{ statusLabel[i.status] }}</v-chip>
+                <div class="zk-invitations__actions">
+                  <v-btn v-if="i.status === 'PENDING' || i.status === 'EXPIRED'" size="small" variant="text" :loading="busyInvite === i.id" @click="resendInvite(i.id)">Renvoyer</v-btn>
+                  <v-btn v-if="i.status === 'PENDING'" size="small" variant="text" color="error" :prepend-icon="mdiClose" :disabled="busyInvite === i.id" @click="revokeInvite(i.id)">Annuler</v-btn>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="zk-panel zk-card zk-card__body">
+            <h3 class="zk-list-title">
+              Membres <span class="zk-count">{{ members.length }}</span>
             </h3>
             <div v-if="membersState === 'loading'"><v-skeleton-loader v-for="i in 3" :key="i" type="list-item-avatar-two-line" /></div>
             <EmptyState v-else-if="membersState === 'error'" :icon="mdiAlertCircleOutline" tone="error" title="Chargement impossible">
@@ -280,7 +557,7 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
             </EmptyState>
             <ul v-else class="zk-members">
               <li v-for="m in members" :key="m.id">
-                <UserAvatar :id="m.id" :name="m.displayName" :size="40" />
+                <UserAvatar :id="m.id" :name="m.displayName" :src="m.avatarUrl" :size="40" />
                 <div class="flex-1-1 min-w-0">
                   <div class="font-weight-semibold text-truncate">
                     {{ m.displayName }} <span v-if="m.id === session.user.value?.id" class="zk-subtle font-weight-regular">(vous)</span>
@@ -302,10 +579,11 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
 
 <style scoped lang="scss">
 .zk-settings {
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: clamp(20px, 4vw, 40px) clamp(16px, 4vw, 40px) 96px;
 
+  &__header { margin-bottom: 32px; }
   &__layout {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
@@ -323,31 +601,265 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
       position: static;
       flex-direction: row;
       overflow-x: auto;
+      padding: 4px;
+      gap: 4px;
+      background: rgba(var(--v-theme-on-surface), 0.05);
+      border-radius: 14px;
+      scrollbar-width: none;
     }
   }
   &__tab {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 14px;
+    position: relative;
+    padding: 11px 14px;
     border-radius: 12px;
     font-size: 0.92rem;
     text-align: left;
     white-space: nowrap;
     color: rgba(var(--v-theme-on-surface), 0.72);
-    transition: background-color 140ms var(--zk-ease);
-    &:hover { background: rgba(var(--v-theme-on-surface), 0.05); }
+    transition: background-color 140ms var(--zk-ease), color 140ms var(--zk-ease);
+    &:hover { background: rgba(var(--v-theme-on-surface), 0.05); color: rgb(var(--v-theme-on-surface)); }
     &.is-active {
       color: rgb(var(--v-theme-primary));
       background: rgba(var(--v-theme-primary), 0.11);
       font-weight: 600;
+      @media (min-width: 960px) {
+        &::before {
+          content: '';
+          position: absolute;
+          left: -1px;
+          top: 10px;
+          bottom: 10px;
+          width: 3px;
+          border-radius: 3px;
+          background: rgb(var(--v-theme-primary));
+        }
+      }
+      @media (max-width: 959px) {
+        background: rgb(var(--v-theme-surface));
+        box-shadow: var(--zk-shadow-1);
+      }
     }
   }
   &__form {
     display: grid;
     gap: 16px;
     max-width: 520px;
+    &--2col {
+      max-width: none;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 20px;
+      @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
+    }
   }
+}
+
+.zk-card {
+  overflow: hidden;
+  &__body { padding: clamp(20px, 3vw, 32px); }
+}
+.zk-card > .zk-card__body + .zk-card__body, .zk-hero + .zk-card__body { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+
+.zk-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: clamp(20px, 3vw, 28px) clamp(20px, 3vw, 32px);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(var(--v-theme-primary), 0.14), transparent 60%),
+    rgba(var(--v-theme-on-surface), 0.02);
+  @media (max-width: 599px) { flex-wrap: wrap; }
+  &__avatar { box-shadow: 0 0 0 4px rgb(var(--v-theme-surface)), var(--zk-shadow-2); border-radius: 50%; flex: none; }
+  &__name { font-family: var(--zk-font-display); font-size: 1.3rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+}
+
+.zk-photo {
+  position: relative;
+  flex: none;
+  &__btn {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    background: rgb(var(--v-theme-primary));
+    box-shadow: 0 0 0 3px rgb(var(--v-theme-surface)), var(--zk-shadow-1);
+    transition: transform 140ms var(--zk-ease);
+    &:hover:not(:disabled) { transform: scale(1.08); }
+  }
+}
+
+.zk-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 24px;
+  &__icon {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.11);
+    &--lg { width: 56px; height: 56px; border-radius: 16px; }
+  }
+  &__title { font-size: 1.05rem; font-weight: 650; margin-bottom: 2px; display: flex; align-items: center; gap: 8px; }
+}
+.zk-list-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  font-weight: 650;
+  margin-bottom: 16px;
+}
+.zk-count {
+  font-family: var(--zk-font-body, inherit);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+  background: rgba(var(--v-theme-on-surface), 0.07);
+  &--warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), 0.14); }
+}
+.zk-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  padding-top: 8px;
+}
+.zk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  border: 1px dashed rgba(var(--v-theme-on-surface), 0.16);
+  border-radius: var(--zk-radius);
+  color: rgba(var(--v-theme-on-surface), 0.55);
+  font-size: 0.875rem;
+}
+
+.zk-span { grid-column: 1 / -1; }
+
+.zk-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.zk-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px clamp(20px, 3vw, 32px);
+  strong { font-size: 1rem; font-weight: 650; }
+  & + & { border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+  @media (max-width: 599px) {
+    & + & { border-left: 0; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+  }
+}
+.zk-facts + .zk-card__body { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+
+.zk-fp {
+  padding: 14px 16px;
+  border-radius: var(--zk-radius);
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  code { display: block; font-size: 0.82rem; line-height: 1.6; word-break: break-word; letter-spacing: 0.02em; }
+}
+.zk-sec { display: flex; flex-direction: column; gap: 20px; }
+
+.zk-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
+  &__tile {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 18px;
+    border-radius: var(--zk-radius-lg);
+    background: rgb(var(--v-theme-surface));
+    border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+    box-shadow: var(--zk-shadow-1);
+    strong { font-size: 0.98rem; font-weight: 650; }
+    &.is-ok .zk-overview__icon { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
+    &.is-warn .zk-overview__icon { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), 0.14); }
+  }
+  &__icon {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.1);
+  }
+}
+
+.zk-pwd {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+  @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
+}
+.zk-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px clamp(20px, 3vw, 32px);
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.zk-card__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 460px;
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  .v-icon { margin-top: 1px; flex: none; }
+}
+
+.zk-devices__meta { display: flex; flex-wrap: wrap; column-gap: 12px; margin-top: 2px;
+  span + span::before { content: '·'; margin-right: 12px; }
+}
+
+.zk-initial {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+  color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.11);
+}
+
+.zk-invite--box {
+  padding: 16px;
+  border-radius: var(--zk-radius);
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .zk-invite {
@@ -356,6 +868,26 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
   gap: 12px;
   align-items: start;
   @media (max-width: 599px) { grid-template-columns: minmax(0, 1fr); }
+}
+
+.zk-invitations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0;
+    border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+    &:first-child { border-top: 0; padding-top: 0; }
+    &:last-child { padding-bottom: 0; }
+    &.is-inactive { opacity: 0.7; .zk-initial { color: inherit; background: rgba(var(--v-theme-on-surface), 0.07); } }
+    @media (max-width: 599px) { flex-wrap: wrap; }
+  }
+  &__actions { display: flex; gap: 4px; }
 }
 
 .zk-devices, .zk-members {
@@ -368,8 +900,22 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
     gap: 14px;
     padding: 14px 0;
     & + li { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+    &:first-child { padding-top: 0; }
+    &:last-child { padding-bottom: 0; }
   }
 }
+.zk-devices {
+  margin-top: 20px !important;
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  li, li:first-child, li:last-child { padding: 16px clamp(20px, 3vw, 32px) !important; transition: background-color 140ms var(--zk-ease); }
+  li:not(.is-current):hover { background: rgba(var(--v-theme-on-surface), 0.03); }
+}
+.zk-devices__item.is-current {
+  background: linear-gradient(90deg, rgba(var(--v-theme-success), 0.09), rgba(var(--v-theme-success), 0.02));
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-success));
+  .zk-devices__icon { background: rgba(var(--v-theme-success), 0.16); color: rgb(var(--v-theme-success)); }
+}
+.zk-card__body--tight { padding-bottom: 0; }
 .zk-devices__icon {
   flex: none;
   width: 42px;
@@ -378,6 +924,10 @@ watch(() => session.currentOrg.value?.id, () => tab.value === 'organisation' && 
   display: grid;
   place-items: center;
   background: rgba(var(--v-theme-on-surface), 0.06);
+}
+.zk-members li { margin: 0 -12px; padding-left: 12px !important; padding-right: 12px !important; border-radius: var(--zk-radius); transition: background-color 140ms var(--zk-ease);
+  &:hover { background: rgba(var(--v-theme-on-surface), 0.04); }
+  & + li { border-top: 0 !important; }
 }
 .min-w-0 { min-width: 0; }
 </style>

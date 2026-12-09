@@ -2,7 +2,7 @@
 import {
   mdiChatOutline, mdiChat, mdiCogOutline, mdiCog, mdiHomeOutline, mdiHome,
   mdiWeatherNight, mdiWhiteBalanceSunny, mdiLogout, mdiCheck, mdiUnfoldMoreHorizontal,
-  mdiWifiOff, mdiPlus, mdiAccountGroupOutline,
+  mdiWifiOff, mdiPlus, mdiAccountGroupOutline, mdiShieldLockOutline, mdiCheckDecagram,
 } from '@mdi/js'
 import { useDisplay, useTheme } from 'vuetify'
 
@@ -41,7 +41,10 @@ function switchOrg(id: string) {
 }
 
 // Liste des conversations : rafraîchie régulièrement pour les badges non lus.
-onMounted(() => convs.refresh())
+onMounted(() => {
+  convs.refresh()
+  useE2ee().warmUp() // enregistre l'appareil de chiffrement (silencieux si le navigateur ne le permet pas)
+})
 usePolling(() => convs.refresh(), 8000)
 </script>
 
@@ -81,7 +84,7 @@ usePolling(() => convs.refresh(), 8000)
       <AppLogo v-if="mobile" :size="32" class="mr-2" />
 
       <!-- Sélecteur d'organisation -->
-      <v-menu location="bottom start" :close-on-content-click="true">
+      <v-menu location="bottom start" :offset="[8, 0]" :close-on-content-click="true" content-class="zk-orgmenu-layer">
         <template #activator="{ props }">
           <button v-bind="props" class="zk-org" type="button" aria-label="Changer d'organisation">
             <span class="zk-org__badge">{{ initials(session.currentOrg.value?.name ?? '?') }}</span>
@@ -92,24 +95,30 @@ usePolling(() => convs.refresh(), 8000)
             <v-icon :icon="mdiUnfoldMoreHorizontal" size="18" class="zk-subtle" />
           </button>
         </template>
-        <v-card min-width="280" class="pa-2">
-          <div class="zk-eyebrow px-3 pt-2 pb-1">Organisations</div>
-          <v-list density="compact" nav class="pa-0">
-            <v-list-item v-for="o in session.orgs.value" :key="o.id" :title="o.name" :subtitle="o.kind === 'personal' ? 'Espace personnel' : `${o.memberCount} membres`" @click="switchOrg(o.id)">
-              <template #prepend>
-                <span class="zk-org__badge zk-org__badge--sm mr-3">{{ initials(o.name) }}</span>
-              </template>
-              <template #append>
-                <v-icon v-if="o.id === session.currentOrg.value?.id" :icon="mdiCheck" color="primary" size="18" />
-              </template>
-            </v-list-item>
-          </v-list>
-          <v-divider class="my-2" />
-          <v-list density="compact" nav class="pa-0">
-            <v-list-item :prepend-icon="mdiPlus" title="Créer une organisation" @click="newOrgDialog = true" />
-            <v-list-item :prepend-icon="mdiAccountGroupOutline" title="Gérer les membres" to="/parametres?onglet=organisation" />
-          </v-list>
-        </v-card>
+        <div class="zk-orgmenu" role="menu">
+          <div class="zk-eyebrow zk-orgmenu__label">Organisations</div>
+          <button
+            v-for="o in session.orgs.value" :key="o.id" type="button" role="menuitemradio"
+            :aria-checked="o.id === session.currentOrg.value?.id" class="zk-orgmenu__item" :class="{ 'is-active': o.id === session.currentOrg.value?.id }"
+            @click="switchOrg(o.id)"
+          >
+            <span class="zk-org__badge">{{ initials(o.name) }}</span>
+            <span class="zk-orgmenu__text">
+              <span class="zk-orgmenu__title">{{ o.name }}</span>
+              <span class="zk-orgmenu__sub">{{ o.kind === 'personal' ? 'Espace personnel' : `${o.memberCount} membre${o.memberCount > 1 ? 's' : ''}` }}</span>
+            </span>
+            <v-icon v-if="o.id === session.currentOrg.value?.id" :icon="mdiCheck" color="primary" size="18" />
+          </button>
+          <div class="zk-orgmenu__sep" />
+          <button type="button" role="menuitem" class="zk-orgmenu__item" @click="newOrgDialog = true">
+            <span class="zk-orgmenu__icon"><v-icon :icon="mdiPlus" size="20" /></span>
+            <span class="zk-orgmenu__title">Créer une organisation</span>
+          </button>
+          <NuxtLink to="/parametres?onglet=organisation" role="menuitem" class="zk-orgmenu__item">
+            <span class="zk-orgmenu__icon"><v-icon :icon="mdiAccountGroupOutline" size="20" /></span>
+            <span class="zk-orgmenu__title">Gérer les membres</span>
+          </NuxtLink>
+        </div>
       </v-menu>
 
       <v-spacer />
@@ -119,26 +128,38 @@ usePolling(() => convs.refresh(), 8000)
       <v-btn v-if="mobile" :icon="isDark ? mdiWhiteBalanceSunny : mdiWeatherNight" variant="text" size="small" :aria-label="isDark ? 'Activer le thème clair' : 'Activer le thème sombre'" @click="toggleTheme" />
 
       <!-- Menu du profil -->
-      <v-menu location="bottom end">
+      <v-menu location="bottom end" :offset="[8, 0]">
         <template #activator="{ props }">
           <button v-bind="props" type="button" class="zk-profile" aria-label="Menu du profil">
-            <UserAvatar :id="session.user.value?.id" :name="session.user.value?.displayName ?? '?'" :size="36" />
+            <UserAvatar :id="session.user.value?.id" :name="session.user.value?.displayName ?? '?'" :src="session.user.value?.avatarUrl" :size="36" />
           </button>
         </template>
-        <v-card min-width="260" class="pa-2">
-          <div class="d-flex align-center ga-3 pa-3">
-            <UserAvatar :id="session.user.value?.id" :name="session.user.value?.displayName ?? '?'" :size="40" />
-            <div class="text-truncate">
-              <div class="font-weight-semibold text-truncate">{{ session.user.value?.displayName }}</div>
-              <div class="text-caption zk-muted text-truncate">{{ session.user.value?.email }}</div>
+        <div class="zk-orgmenu zk-usermenu" role="menu">
+          <div class="zk-usermenu__head">
+            <UserAvatar :id="session.user.value?.id" :name="session.user.value?.displayName ?? '?'" :src="session.user.value?.avatarUrl" :size="48" />
+            <div class="zk-orgmenu__text">
+              <span class="zk-usermenu__name">
+                {{ session.user.value?.displayName }}
+                <v-icon v-if="session.user.value?.emailVerified" :icon="mdiCheckDecagram" size="15" color="success" aria-label="Adresse vérifiée" />
+              </span>
+              <span class="zk-orgmenu__sub text-truncate">{{ session.user.value?.email }}</span>
             </div>
           </div>
-          <v-divider class="my-1" />
-          <v-list density="compact" nav class="pa-0">
-            <v-list-item :prepend-icon="mdiCogOutline" title="Paramètres" to="/parametres" />
-            <v-list-item :prepend-icon="mdiLogout" title="Se déconnecter" base-color="error" @click="session.logout()" />
-          </v-list>
-        </v-card>
+          <div class="zk-orgmenu__sep" />
+          <NuxtLink to="/parametres" role="menuitem" class="zk-orgmenu__item">
+            <span class="zk-orgmenu__icon"><v-icon :icon="mdiCogOutline" size="20" /></span>
+            <span class="zk-orgmenu__title">Paramètres</span>
+          </NuxtLink>
+          <NuxtLink to="/parametres?onglet=securite" role="menuitem" class="zk-orgmenu__item">
+            <span class="zk-orgmenu__icon"><v-icon :icon="mdiShieldLockOutline" size="20" /></span>
+            <span class="zk-orgmenu__title">Appareils et sécurité</span>
+          </NuxtLink>
+          <div class="zk-orgmenu__sep" />
+          <button type="button" role="menuitem" class="zk-orgmenu__item zk-orgmenu__item--danger" @click="session.logout()">
+            <span class="zk-orgmenu__icon"><v-icon :icon="mdiLogout" size="20" /></span>
+            <span class="zk-orgmenu__title">Se déconnecter</span>
+          </button>
+        </div>
       </v-menu>
     </div>
   </v-app-bar>
@@ -268,8 +289,59 @@ usePolling(() => convs.refresh(), 8000)
   &__meta { font-size: 0.72rem; color: rgba(var(--v-theme-on-surface), 0.55); }
 }
 
+.zk-orgmenu {
+  width: min(320px, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 16px;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  box-shadow: var(--zk-shadow-2);
+  &__label { padding: 8px 10px 6px; }
+  &__sep { height: 1px; margin: 8px 6px; background: rgba(var(--v-border-color), var(--v-border-opacity)); }
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 12px;
+    text-align: left;
+    text-decoration: none;
+    color: inherit;
+    transition: background-color 140ms var(--zk-ease);
+    &:hover { background: rgba(var(--v-theme-on-surface), 0.06); }
+    &.is-active { background: rgba(var(--v-theme-primary), 0.09); }
+  }
+  &__text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.25; }
+  &__title { flex: 1 1 auto; min-width: 0; font-size: 0.92rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  &__sub { font-size: 0.75rem; color: rgba(var(--v-theme-on-surface), 0.58); }
+  &__icon {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    color: rgba(var(--v-theme-on-surface), 0.72);
+    background: rgba(var(--v-theme-on-surface), 0.06);
+  }
+}
+
+.zk-usermenu {
+  width: min(300px, calc(100vw - 24px));
+  &__head { display: flex; align-items: center; gap: 12px; padding: 10px 10px 4px; }
+  &__name { display: flex; align-items: center; gap: 5px; font-size: 0.98rem; font-weight: 650; }
+}
+.zk-orgmenu__item--danger {
+  color: rgb(var(--v-theme-error));
+  .zk-orgmenu__icon { color: rgb(var(--v-theme-error)); background: rgba(var(--v-theme-error), 0.1); }
+  &:hover { background: rgba(var(--v-theme-error), 0.08); }
+}
+
 .zk-profile {
   border-radius: 50%;
+  transition: box-shadow 140ms var(--zk-ease);
+  &:hover { box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.18); }
   margin-left: 6px;
 }
 
