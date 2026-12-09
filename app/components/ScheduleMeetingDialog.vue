@@ -69,6 +69,41 @@ const startDate = computed(() => (date.value && time.value ? zonedToDate(date.va
 const inPast = computed(() => !seriesScope.value && !!startDate.value && startDate.value.getTime() < Date.now() - 5 * 60_000)
 const minDate = computed(() => zonedParts(new Date(), tz.value).date)
 
+// Disponibilité des invités au créneau choisi : seules leurs réunions planifiées comptent (aucun titre n'est affiché).
+const occupied = ref<{ userId: string, start: string, end: string }[]>([])
+const availChecked = ref(false)
+let availTimer: ReturnType<typeof setTimeout> | undefined
+let availSeq = 0
+const hourOf = (iso: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: tz.value, hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
+const busyInvitees = computed(() => {
+  const names = new Map(members.value.map(m => [m.id, m.displayName]))
+  return invitees.value
+    .map(id => ({ id, name: names.get(id) ?? 'Invité', slots: occupied.value.filter(b => b.userId === id) }))
+    .filter(x => x.slots.length)
+})
+async function checkAvailability() {
+  const seq = ++availSeq
+  const orgId = session.currentOrg.value?.id
+  if (!orgId || !open.value || seriesScope.value || !startDate.value || !invitees.value.length) {
+    occupied.value = []
+    availChecked.value = false
+    return
+  }
+  const s = startDate.value
+  const qs = new URLSearchParams({
+    from: s.toISOString(), to: new Date(s.getTime() + duration.value * 60_000).toISOString(), userIds: invitees.value.join(','),
+  })
+  if (props.meeting) qs.set('exclude', props.meeting.id)
+  const r = await api<{ busy: typeof occupied.value }>(`/api/orgs/${orgId}/availability?${qs}`).catch(() => null)
+  if (seq !== availSeq) return // une réponse plus récente est arrivée entre-temps
+  occupied.value = r?.busy ?? []
+  availChecked.value = !!r
+}
+watch([startDate, duration, () => invitees.value.join(','), seriesScope, open], () => {
+  clearTimeout(availTimer)
+  availTimer = setTimeout(checkAvailability, 300)
+})
+
 const rule = computed<Rule>(() => {
   const r: Rule = { freq: freq.value, interval: Math.min(12, Math.max(1, Number(interval.value) || 1)) }
   if (freq.value === 'weekly') r.weekdays = weekdays.value.length ? [...weekdays.value].sort((a, b) => a - b) : [weekdayIndex(date.value)]
@@ -238,6 +273,16 @@ async function submit() {
             </li>
             <li v-if="!filtered.length" class="zk-sched__none">Aucun membre à inviter.</li>
           </ul>
+          <template v-if="availChecked && !seriesScope && invitees.length">
+            <p class="zk-sched__avail" aria-live="polite">
+              {{ busyInvitees.length ? `${busyInvitees.length} invité(s) occupé(s) à ce créneau.` : 'Tous les invités sont libres à ce créneau.' }}
+            </p>
+            <ul v-if="busyInvitees.length" class="zk-sched__busy">
+              <li v-for="b in busyInvitees" :key="b.id">
+                <strong>{{ b.name }}</strong> : occupé {{ b.slots.map(s => `de ${hourOf(s.start)} à ${hourOf(s.end)}`).join(', ') }}
+              </li>
+            </ul>
+          </template>
         </form>
       </v-card-text>
       <v-card-actions class="px-6 pb-4">
@@ -267,5 +312,7 @@ async function submit() {
   &__hint { font-size: 0.8rem; opacity: 0.65; margin: 0 0 10px; }
   &__list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; li { display: flex; align-items: center; gap: 8px; padding: 2px 0; } }
   &__none { opacity: 0.6; font-size: 0.85rem; padding: 8px 4px; }
+  &__avail { font-size: 0.85rem; margin: 10px 0 2px; }
+  &__busy { font-size: 0.82rem; margin: 0 0 4px; padding-left: 18px; opacity: 0.85; }
 }
 </style>
