@@ -16,11 +16,13 @@ export interface CallPerson {
   quality: 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
   camTrack: Track | null
   screenTrack: Track | null
+  /** Piste micro (sert à l'enregistreur pour mixer l'audio). */
+  micTrack: Track | null
 }
 export interface CallChatMessage { id: string, from: string, name: string, text: string, at: number, mine: boolean }
 export interface CallReaction { id: number, emoji: string, name: string, left: number }
 export type CallPhase = 'idle' | 'connecting' | 'in' | 'ended' | 'error'
-export interface JoinInfo { url: string, token: string, call: { id: string, code: string, title: string | null, conversationId: string | null }, me: { id: string, name: string, host: boolean } }
+export interface JoinInfo { url: string, token: string, call: { id: string, code: string, title: string | null, conversationId: string | null }, me: { id: string, name: string, host: boolean }, breakout?: { id: string, name: string } }
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -43,6 +45,8 @@ export function useCallRoom() {
   const audioHost = ref<HTMLElement | null>(null)
 
   let room: Room | null = null
+  let switching = false
+  const roomLabel = ref<string | null>(null)
   let lk: typeof import('livekit-client') | null = null
   let wake: WakeLockSentinel | null = null
   let reactionSeq = 0
@@ -53,6 +57,7 @@ export function useCallRoom() {
     const L = lk!
     const cam = p.getTrackPublication(L.Track.Source.Camera)
     const scr = p.getTrackPublication(L.Track.Source.ScreenShare)
+    const mic = p.getTrackPublication(L.Track.Source.Microphone)
     return {
       id: p.identity,
       name: p.name || 'Participant',
@@ -65,6 +70,7 @@ export function useCallRoom() {
       quality: quality(String(p.connectionQuality)),
       camTrack: cam?.track && !cam.isMuted ? cam.track : null,
       screenTrack: scr?.track ?? null,
+      micTrack: mic?.track && !mic.isMuted ? mic.track : null,
     }
   }
 
@@ -115,7 +121,7 @@ export function useCallRoom() {
       room.on(E.MediaDevicesChanged, refreshDevices)
       room.on(E.MediaDevicesError, (e: Error) => { error.value = deviceErrorMessage(e) })
       room.on(E.Disconnected, (reason) => {
-        if (phase.value === 'in' || phase.value === 'connecting') {
+        if (!switching && (phase.value === 'in' || phase.value === 'connecting')) {
           phase.value = reason === L.DisconnectReason.CLIENT_INITIATED ? 'idle' : 'ended'
           if (reason === L.DisconnectReason.ROOM_DELETED) error.value = 'La réunion a été terminée par l\'organisateur.'
           else if (reason === L.DisconnectReason.PARTICIPANT_REMOVED) error.value = 'Vous avez été retiré de la réunion.'
@@ -148,6 +154,29 @@ export function useCallRoom() {
       phase.value = 'error'
       error.value = (e as Error)?.message?.includes('permission') ? 'Autorisez le micro et la caméra pour participer.' : 'Connexion à la réunion impossible. Vérifiez votre réseau puis réessayez.'
       room?.disconnect()
+    }
+  }
+
+  /**
+   * Change de salle LiveKit (salle de groupe ↔ salle principale) en gardant la même interface : on ferme la connexion
+   * en cours sans passer par l'écran « vous avez quitté », puis on rejoint l'autre salle avec micro/caméra dans le même état.
+   */
+  async function switchTo(info: JoinInfo) {
+    if (switching) return
+    switching = true
+    const mic = micOn.value
+    const cam = camOn.value
+    try {
+      const old = room
+      room = null
+      old?.removeAllListeners()
+      await old?.disconnect()
+      chat.value = []
+      people.value = []
+      await join(info, { mic, cam })
+      roomLabel.value = info.breakout?.name ?? null
+    } finally {
+      switching = false
     }
   }
 
@@ -190,7 +219,7 @@ export function useCallRoom() {
 
   return {
     phase, error, people, chat, unreadChat, reactions, reconnecting, needsAudioStart, sharing, micOn, camOn, handUp, chatOpen, devices, audioHost,
-    join, leave, toggleMic, toggleCam, toggleShare, toggleHand, switchDevice, startAudio, react, send, openChat, refreshDevices,
+    join, switchTo, roomLabel, leave, toggleMic, toggleCam, toggleShare, toggleHand, switchDevice, startAudio, react, send, openChat, refreshDevices,
   }
 }
 
