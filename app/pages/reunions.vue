@@ -2,15 +2,17 @@
 import {
   mdiVideoPlusOutline, mdiCalendarPlus, mdiKeyboardOutline, mdiVideoOutline, mdiCalendarBlank, mdiCalendarArrowRight, mdiDotsVertical,
   mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy, mdiRecordCircleOutline, mdiAccountMultipleOutline, mdiCheck,
+  mdiCalendarMonthOutline,
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
-import { DEFAULT_TIMEZONE } from '../../shared/utils/timezone'
+import { DEFAULT_TIMEZONE, zonedParts, zonedToDate } from '../../shared/utils/timezone'
+import { addDays, monthCells, weekDays } from '../../shared/utils/calendar'
 
 useHead({ title: 'Réunions · ZALEKO' })
 
 const session = useSession()
 const meetings = useMeetings()
-const tab = ref<'upcoming' | 'past'>('upcoming')
+const tab = ref<'upcoming' | 'past' | 'calendar'>('upcoming')
 const items = ref<MeetingItem[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -28,6 +30,39 @@ onMounted(() => { tick = setInterval(() => (now.value = Date.now()), 30_000) })
 onBeforeUnmount(() => clearInterval(tick))
 
 const orgId = computed(() => session.currentOrg.value?.id)
+const tz = computed(() => session.user.value?.timezone ?? DEFAULT_TIMEZONE)
+
+// Calendrier : semaine ou mois affiché, et réunions de la plage correspondante.
+const calView = ref<'week' | 'month'>('week')
+const calAnchor = ref(zonedParts(new Date(), DEFAULT_TIMEZONE).date) // recalé sur le fuseau de l'utilisateur au montage
+const calItems = ref<MeetingItem[]>([])
+const slot = ref<{ date: string, time: string } | null>(null)
+const detail = ref<MeetingItem | null>(null)
+const calRange = computed(() => {
+  const days = calView.value === 'week' ? weekDays(calAnchor.value) : monthCells(calAnchor.value)
+  return {
+    from: zonedToDate(days[0], '00:00', tz.value).toISOString(),
+    to: zonedToDate(addDays(days[days.length - 1], 1), '00:00', tz.value).toISOString(),
+  }
+})
+let calSeq = 0
+async function loadCalendar() {
+  if (!orgId.value) return
+  const my = ++calSeq
+  try {
+    const list = await api<MeetingItem[]>(`/api/orgs/${orgId.value}/meetings`, { query: calRange.value })
+    if (my === calSeq) calItems.value = list
+  } catch (e) {
+    if (my === calSeq) error.value = errorMessage(e)
+  }
+}
+// Rafraîchit ce qui est affiché : la liste, ou le calendrier.
+const refreshCurrent = () => (tab.value === 'calendar' ? loadCalendar() : load())
+watch([calRange, tab, orgId], () => { if (tab.value === 'calendar') loadCalendar() })
+function fromCalendar(m: MeetingItem) { detail.value = m }
+const whenLabel = (m: MeetingItem) => (m.scheduledAt ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: tz.value }).format(new Date(m.scheduledAt)) : '')
+function planAt(s: { date: string, time: string }) { slot.value = s; editing.value = null; dialog.value = true }
+
 let seq = 0
 async function load() {
   if (!orgId.value) return
@@ -43,16 +78,17 @@ async function load() {
     if (my === seq) loading.value = false
   }
 }
+onMounted(() => { calAnchor.value = zonedParts(new Date(), tz.value).date })
 onMounted(load)
-watch([tab, orgId], load)
+watch([tab, orgId], () => { if (tab.value !== 'calendar') load() })
 usePolling(() => { if (!dialog.value && !recDialog.value) return silent() }, 30_000)
 async function silent() {
   if (!orgId.value) return
+  if (tab.value === 'calendar') return loadCalendar()
   try { items.value = await api<MeetingItem[]>(`/api/orgs/${orgId.value}/meetings`, { query: { scope: tab.value } }) } catch { /* on garde l'affichage */ }
 }
 
 // Jours et heures affichés dans le fuseau de l'utilisateur.
-const tz = computed(() => session.user.value?.timezone ?? DEFAULT_TIMEZONE)
 const fmtDay = computed(() => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz.value }))
 const fmtTime = computed(() => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz.value }))
 const dayKey = (m: MeetingItem) => (m.scheduledAt ? fmtDay.value.format(new Date(m.scheduledAt)) : 'Sans date')
@@ -82,8 +118,8 @@ const startsIn = (m: MeetingItem) => {
 }
 const link = (m: MeetingItem) => `${location.origin}/appel/${orgId.value}/${m.code}`
 
-function plan() { editing.value = null; dialog.value = true }
-function edit(m: MeetingItem) { editing.value = m; dialog.value = true }
+function plan() { slot.value = null; editing.value = null; dialog.value = true }
+function edit(m: MeetingItem) { slot.value = null; editing.value = m; dialog.value = true }
 async function copy(m: MeetingItem) {
   try { await navigator.clipboard.writeText(link(m)); copied.value = m.id; setTimeout(() => (copied.value = null), 2000) } catch { /* presse-papiers indisponible */ }
 }
@@ -103,7 +139,8 @@ async function cancel() {
   try {
     await api(`/api/orgs/${orgId.value}/calls/${m.id}`, { method: 'DELETE' })
     cancelFor.value = null
-    await load()
+    detail.value = null
+    await refreshCurrent()
   } catch (e) { error.value = errorMessage(e); cancelFor.value = null } finally { busy.value = null }
 }
 function recordings(m: MeetingItem) { recFor.value = m; recDialog.value = true }
@@ -133,15 +170,22 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
     <v-tabs v-model="tab" density="comfortable" class="mb-4">
       <v-tab value="upcoming" :prepend-icon="mdiCalendarArrowRight">À venir</v-tab>
       <v-tab value="past" :prepend-icon="mdiCalendarBlank">Passées</v-tab>
+      <v-tab value="calendar" :prepend-icon="mdiCalendarMonthOutline">Calendrier</v-tab>
     </v-tabs>
 
-    <v-alert v-if="error" type="error" density="compact" class="mb-4" closable @click:close="error = null">{{ error }}</v-alert>
-    <div v-if="loading && !items.length" class="zk-meet__skel" aria-busy="true"><v-skeleton-loader v-for="i in 3" :key="i" type="list-item-two-line" /></div>
+    <MeetingCalendar
+      v-if="tab === 'calendar'" v-model:view="calView" v-model:anchor="calAnchor" :items="calItems" :time-zone="tz"
+      class="mb-6" @open="fromCalendar" @slot="planAt"
+    />
 
-    <EmptyState v-else-if="!items.length && !error" :icon="mdiCalendarBlank" :title="tab === 'upcoming' ? 'Aucune réunion à venir' : 'Aucune réunion passée'" :text="tab === 'upcoming' ? 'Planifiez une réunion pour inviter vos collègues : ils reçoivent un e-mail avec l\'invitation d\'agenda.' : 'Les réunions terminées ou annulées apparaîtront ici, avec leurs enregistrements.'">
+    <v-alert v-if="error" type="error" density="compact" class="mb-4" closable @click:close="error = null">{{ error }}</v-alert>
+    <div v-if="tab !== 'calendar' && loading && !items.length" class="zk-meet__skel" aria-busy="true"><v-skeleton-loader v-for="i in 3" :key="i" type="list-item-two-line" /></div>
+
+    <EmptyState v-else-if="tab !== 'calendar' && !items.length && !error" :icon="mdiCalendarBlank" :title="tab === 'upcoming' ? 'Aucune réunion à venir' : 'Aucune réunion passée'" :text="tab === 'upcoming' ? 'Planifiez une réunion pour inviter vos collègues : ils reçoivent un e-mail avec l\'invitation d\'agenda.' : 'Les réunions terminées ou annulées apparaîtront ici, avec leurs enregistrements.'">
       <v-btn v-if="tab === 'upcoming'" color="primary" variant="flat" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier une réunion</v-btn>
     </EmptyState>
 
+    <template v-if="tab !== 'calendar'">
     <section v-for="g in groups" :key="g.day" class="zk-meet__day">
       <h2>{{ g.day }}</h2>
       <article v-for="m in g.list" :key="m.id" class="zk-meet__card" :class="{ 'is-cancelled': m.cancelledAt }">
@@ -183,9 +227,34 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
         </div>
       </article>
     </section>
+    </template>
 
-    <ScheduleMeetingDialog v-model="dialog" :meeting="editing" @saved="load" />
-    <RecordingsDialog v-model="recDialog" :call-id="recFor?.id ?? null" :title="recFor?.title" @changed="load" />
+    <ScheduleMeetingDialog v-model="dialog" :meeting="editing" :initial="slot" @saved="refreshCurrent" />
+    <RecordingsDialog v-model="recDialog" :call-id="recFor?.id ?? null" :title="recFor?.title" @changed="refreshCurrent" />
+
+    <v-dialog :model-value="!!detail" max-width="460" @update:model-value="detail = null">
+      <v-card v-if="detail" :title="detail.title ?? 'Réunion'" rounded="xl">
+        <v-card-subtitle>
+          {{ whenLabel(detail) }} · {{ detail.durationMin ?? 60 }} min
+        </v-card-subtitle>
+        <v-card-text>
+          <p class="mb-2">{{ detail.mine ? 'Vous organisez cette réunion' : `Organisée par ${detail.creatorName}` }}</p>
+          <p v-if="detail.description" class="zk-meet__desc mb-2">{{ detail.description }}</p>
+          <v-chip v-if="detail.cancelledAt" color="error" variant="tonal" size="small">Annulée</v-chip>
+          <v-chip v-else-if="detail.endedAt" variant="tonal" size="small">Terminée</v-chip>
+        </v-card-text>
+        <v-card-actions class="flex-wrap ga-2 px-4 pb-4">
+          <v-btn v-if="!detail.cancelledAt && !detail.endedAt && joinable(detail)" color="success" variant="flat" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${detail.code}`">{{ detail.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
+          <v-btn variant="tonal" :prepend-icon="mdiCalendarExport" :href="`/api/orgs/${orgId}/calls/${detail.id}/ics`">Agenda (.ics)</v-btn>
+          <v-btn variant="tonal" :prepend-icon="mdiContentCopy" @click="copy(detail)">Copier le lien</v-btn>
+          <v-spacer />
+          <template v-if="detail.mine && !detail.cancelledAt && !detail.endedAt">
+            <v-btn variant="text" :prepend-icon="mdiPencilOutline" @click="() => { const m = detail!; detail = null; edit(m) }">Modifier</v-btn>
+            <v-btn variant="text" color="error" :prepend-icon="mdiCloseCircleOutline" @click="() => { cancelFor = detail; detail = null }">Annuler</v-btn>
+          </template>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
     <v-dialog :model-value="!!cancelFor" max-width="440" @update:model-value="cancelFor = null">
       <v-card title="Annuler cette réunion ?">
         <v-card-text>Les {{ cancelFor?.invitees.length ?? 0 }} invité(s) recevront un e-mail d'annulation et l'événement disparaîtra de leur agenda.</v-card-text>

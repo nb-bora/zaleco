@@ -10,7 +10,8 @@ export interface MeetingItem {
 }
 interface OrgMember { id: string, displayName: string, email: string }
 
-const props = defineProps<{ meeting?: MeetingItem | null }>()
+// `initial` : créneau choisi dans le calendrier (date « AAAA-MM-JJ » et heure « HH:mm », fuseau de l'utilisateur).
+const props = defineProps<{ meeting?: MeetingItem | null, initial?: { date: string, time: string } | null }>()
 const open = defineModel<boolean>({ default: false })
 const emit = defineEmits<{ saved: [] }>()
 const session = useSession()
@@ -56,8 +57,8 @@ watch(open, async (v) => {
     duration.value = m.durationMin ?? 60
     invitees.value = m.invitees.map(i => i.id)
   } else {
-    // Prochaine demi-heure ronde.
-    const p = zonedParts(new Date(Math.ceil((Date.now() + 15 * 60_000) / 1_800_000) * 1_800_000), tz.value)
+    // Créneau du calendrier, sinon la prochaine demi-heure ronde.
+    const p = props.initial ?? zonedParts(new Date(Math.ceil((Date.now() + 15 * 60_000) / 1_800_000) * 1_800_000), tz.value)
     title.value = ''
     description.value = ''
     date.value = p.date
