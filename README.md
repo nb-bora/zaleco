@@ -15,7 +15,10 @@ Interface (Vue 3 + Vuetify) et API Node (Nitro, dossier `server/`) dans **un seu
 | Isolation par organisation : RLS PostgreSQL forcée | ✅ testé (HTTP + base) |
 | Thèmes clair / sombre, mobile et bureau | ✅ vérifié par captures |
 | Chiffrement de bout en bout | ⚠️ **partiel** — discussions directes (texte) créées entre deux personnes équipées ; groupes, pièces jointes et anciennes conversations restent lisibles par le serveur, et l'interface l'indique par conversation |
-| Temps réel (WebSocket), appels, fichiers, notifications, e-mails | ❌ pas encore |
+| Réunions vidéo (LiveKit) : planification, invitations par e-mail avec fichier agenda (.ics), RSVP, rappel 15 min avant | ✅ testé (API, 30 tests) + parcours navigateur réel |
+| Enregistrement des réunions (organisateur, indicateur REC pour tous, lecture/téléchargement) | ⚠️ **partiel** — montage dans le navigateur de l'organisateur (perdu s'il se déconnecte ; plafond 1 Go ; WebM sans index de position) |
+| Salles de groupe (assignation auto/manuelle ou libre choix, minuteur, diffusion, retour automatique) | ✅ testé (API + deux navigateurs réels) |
+| Temps réel (WebSocket), notifications, application mobile | ❌ pas encore |
 
 Le « temps réel » est un **sondage toutes les 2,5 s** par curseur (`after=<seq>`) : les fonctions Vercel ne gardent pas de WebSocket ouvert.
 
