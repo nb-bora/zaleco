@@ -2,7 +2,9 @@
 import {
   mdiMicrophone, mdiMicrophoneOff, mdiVideo, mdiVideoOff, mdiMonitorShare, mdiHandBackRight, mdiEmoticonOutline,
   mdiMessageTextOutline, mdiAccountGroupOutline, mdiPhoneHangup, mdiChevronUp, mdiContentCopy, mdiClose, mdiSend,
-  mdiVolumeHigh, mdiAlertCircleOutline, mdiLockOutline, mdiCheck, mdiArrowLeft, mdiWifiAlert, mdiEmailFastOutline,
+  mdiVolumeHigh, mdiAlertCircleOutline, mdiDotsVertical, mdiLockOutline, mdiCheck, mdiArrowLeft, mdiWifiAlert, mdiEmailFastOutline,
+  mdiRecordCircleOutline, mdiStopCircleOutline, mdiDoorOpen, mdiCalendarClock, mdiBullhornOutline, mdiTimerSand,
+  mdiPoll, mdiDownload, mdiPictureInPictureBottomRight,
 } from '@mdi/js'
 
 definePageMeta({ layout: 'call' })
@@ -14,17 +16,22 @@ const room = useCallRoom()
 useHead({ title: 'Réunion · ZALEKO', meta: [{ name: 'referrer', content: 'no-referrer' }] })
 
 // ---------------------------------------------------------------- aperçu (salle d'attente)
-interface Preview { call: { id: string, code: string, title: string | null, conversationId: string | null }, inside: string[] }
+interface Preview {
+  call: { id: string, code: string, title: string | null, conversationId: string | null, scheduledAt: string | null, durationMin: number | null, description: string | null }
+  inside: string[], recording: boolean, host: boolean, startsInMs: number, canJoin: boolean
+}
 const preview = ref<Preview | null>(null)
-const previewError = ref<{ status: number, message: string } | null>(null)
+const previewAt = ref(Date.now())
+const previewError = ref<{ status: number, message: string, code?: string } | null>(null)
 const secure = import.meta.client ? window.isSecureContext && !!navigator.mediaDevices : true
 
 async function loadPreview() {
   previewError.value = null
   try {
     preview.value = await api<Preview>(`/api/orgs/${orgId}/calls/${ref_}`)
+    previewAt.value = Date.now()
   } catch (e) {
-    previewError.value = { status: statusOf(e) ?? 0, message: errorMessage(e) }
+    previewError.value = { status: statusOf(e) ?? 0, message: errorMessage(e), code: codeOf(e) }
   }
 }
 
@@ -88,24 +95,73 @@ function lobbyToggle(kind: 'mic' | 'cam') {
   tracks?.forEach(t => (t.enabled = lobby[kind]))
 }
 
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => { timer = setInterval(() => (now.value = Date.now()), 1000) })
+onBeforeUnmount(() => clearInterval(timer))
+
 // ---------------------------------------------------------------- entrée
 const joining = ref(false)
 const joinInfo = ref<JoinInfo | null>(null)
 const startedAt = ref(0)
 
+// Salle d'attente : tant que l'organisateur n'a pas répondu, on redemande le jeton toutes les 3 s.
+const waiting = ref(false)
+const accessNote = ref<{ code?: string, message: string } | null>(null)
+let waitTimer: ReturnType<typeof setTimeout> | undefined
+function cancelWaiting() {
+  clearTimeout(waitTimer)
+  waiting.value = false
+}
+function scheduleWaitRetry() {
+  waiting.value = true
+  clearTimeout(waitTimer)
+  waitTimer = setTimeout(() => { if (waiting.value && !joining.value) join() }, 3000)
+}
+async function cancelRequest() {
+  cancelWaiting()
+  await api(`/api/orgs/${orgId}/calls/${ref_}/admission`, { method: 'DELETE' }).catch(() => {})
+}
+async function requestAgain() {
+  accessNote.value = null
+  try {
+    await api(`/api/orgs/${orgId}/calls/${ref_}/admission`, { method: 'POST' })
+    scheduleWaitRetry()
+  } catch (e) {
+    accessNote.value = { code: codeOf(e), message: errorMessage(e) }
+  }
+}
+
 async function join() {
   if (joining.value) return
   joining.value = true
+  accessNote.value = null
   try {
-    const info = await api<JoinInfo>(`/api/orgs/${orgId}/calls/${ref_}/token`, { method: 'POST' })
+    const res = await api<JoinInfo | { status: 'waiting' }>(`/api/orgs/${orgId}/calls/${ref_}/token`, { method: 'POST' })
+    if (!('token' in res)) { // 202 : l'organisateur doit encore accepter
+      joining.value = false
+      scheduleWaitRetry()
+      return
+    }
+    cancelWaiting()
+    const info = res
     joinInfo.value = info
     const mic = lobby.mic && !!lobby.stream?.getAudioTracks().length
     const cam = lobby.cam && !!lobby.stream?.getVideoTracks().length
     stopPreview() // libère les périphériques avant que LiveKit les rouvre
     startedAt.value = Date.now()
     await room.join(info, { mic, cam, micId: lobby.micId || undefined, camId: lobby.camId || undefined })
+    liveFeed.start()
   } catch (e) {
-    previewError.value = { status: statusOf(e) ?? 0, message: errorMessage(e) }
+    cancelWaiting()
+    if (statusOf(e) === 425) { // trop tôt pour une réunion planifiée : on reste dans la salle d'attente
+      room.error.value = errorMessage(e)
+      await loadPreview()
+    } else if (statusOf(e) === 403 || statusOf(e) === 423) { // retiré, refusé ou réunion verrouillée
+      accessNote.value = { code: codeOf(e), message: errorMessage(e) }
+    } else {
+      previewError.value = { status: statusOf(e) ?? 0, message: errorMessage(e), code: codeOf(e) }
+    }
   } finally {
     joining.value = false
   }
@@ -115,7 +171,103 @@ onMounted(async () => {
   await loadPreview()
   if (!previewError.value) await startPreview()
 })
-onBeforeUnmount(stopPreview)
+onBeforeUnmount(() => { stopPreview(); cancelWaiting(); closePresence(true) })
+
+// ---------------------------------------------------------------- réunion planifiée : ouverture 10 min avant
+const EARLY_MS = 10 * 60_000
+const waitMs = computed(() => {
+  const p = preview.value
+  if (!p || p.host || !p.call.scheduledAt) return 0
+  return Math.max(0, p.startsInMs - EARLY_MS - (now.value - previewAt.value))
+})
+const startsText = computed(() => {
+  const at = preview.value?.call.scheduledAt
+  if (!at) return ''
+  const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
+  return t.charAt(0).toUpperCase() + t.slice(1)
+})
+watch(waitMs, (v, o) => { if (o > 0 && v === 0) loadPreview() })
+
+// ---------------------------------------------------------------- en direct : enregistrement et salles de groupe
+const liveFeed = useCallLive(orgId, () => preview.value?.call.id)
+const live = liveFeed.live
+const isHost = computed(() => !!joinInfo.value?.me.host)
+const recorder = useCallRecorder({ orgId, callId: () => preview.value?.call.id, people: () => room.people.value })
+const recBusy = computed(() => recorder.state.value === 'starting' || recorder.state.value === 'stopping')
+const recording = computed(() => recorder.state.value === 'recording' || !!live.value?.recording)
+const recElapsed = computed(() => {
+  const from = recorder.state.value === 'recording' ? recorder.startedAt.value : live.value?.recording ? new Date(live.value.recording.startedAt).getTime() : 0
+  return from ? clock(now.value - from) : ''
+})
+function clock(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600)
+  return `${h ? `${h}:` : ''}${String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`
+}
+async function toggleRecording() {
+  if (recorder.state.value === 'recording') await recorder.stop()
+  else if (recorder.state.value === 'idle') { await recorder.start(); liveFeed.refresh() }
+}
+watch(() => recorder.state.value, () => liveFeed.refresh())
+
+const bo = computed(() => live.value?.breakouts ?? null)
+const currentBreakout = ref<string | null>(null)
+const switchingRoom = ref(false)
+const roomNotice = ref<string | null>(null)
+const declined = ref(false) // l'utilisateur a refusé de rejoindre sa salle pour cette session de salles
+const seenMessage = ref<string | null>(null)
+const broadcastMsg = ref<string | null>(null)
+const breakoutOpen = computed(() => bo.value?.status === 'open' || bo.value?.status === 'closing')
+const myRoom = computed(() => (bo.value && bo.value.mine ? bo.value.rooms.find(r => r.id === bo.value!.mine) ?? null : null))
+const bLeft = computed(() => (bo.value?.closingAt ? new Date(bo.value.closingAt).getTime() - now.value : null))
+
+async function enterBreakout(id: string) {
+  if (switchingRoom.value || !joinInfo.value) return
+  switchingRoom.value = true
+  roomNotice.value = null
+  try {
+    if (recorder.state.value === 'recording') { roomNotice.value = 'L\'enregistrement a été arrêté : vous avez quitté la salle principale.'; await recorder.stop() }
+    const info = await api<JoinInfo>(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/breakouts/${id}/token`, { method: 'POST' })
+    await room.switchTo(info)
+    currentBreakout.value = id
+  } catch (e) {
+    roomNotice.value = errorMessage(e)
+  } finally {
+    switchingRoom.value = false
+  }
+}
+async function backToMain(reason?: string) {
+  if (switchingRoom.value || !joinInfo.value) return
+  switchingRoom.value = true
+  try {
+    const info = await api<JoinInfo>(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/token`, { method: 'POST' })
+    await room.switchTo(info)
+    currentBreakout.value = null
+    if (reason) roomNotice.value = reason
+  } catch (e) {
+    roomNotice.value = errorMessage(e)
+  } finally {
+    switchingRoom.value = false
+  }
+}
+
+// Réaction à l'état serveur.
+watch(bo, (b, old) => {
+  if (!b || room.phase.value !== 'in') return
+  // Les salles se sont refermées : retour automatique à la salle principale.
+  if (currentBreakout.value && (b.status === 'draft' || b.status === 'none')) { backToMain('Les salles de groupe sont fermées : vous êtes de retour dans la salle principale.'); return }
+  if (b.status === 'draft' || b.status === 'none') { declined.value = false; broadcastMsg.value = null }
+  // Message de l'organisateur (une seule fois par envoi).
+  if (b.message && b.message.at !== seenMessage.value) { seenMessage.value = b.message.at; if (old) broadcastMsg.value = b.message.text }
+})
+watch(() => bo.value?.message?.at, (at) => { if (at && at !== seenMessage.value && breakoutOpen.value) { seenMessage.value = at; broadcastMsg.value = bo.value!.message!.text } })
+
+// Invitation à rejoindre sa salle : bouton + entrée automatique après 10 s (sauf refus).
+const joinAt = ref<number | null>(null)
+const showPrompt = computed(() => breakoutOpen.value && !isHost.value && !currentBreakout.value && !declined.value && (!!myRoom.value || !!bo.value?.selfSelect) && !switchingRoom.value)
+watch(showPrompt, (v) => { joinAt.value = v && myRoom.value ? Date.now() + 10_000 : null })
+const autoLeft = computed(() => (joinAt.value ? Math.max(0, Math.ceil((joinAt.value - now.value) / 1000)) : null))
+watch(autoLeft, (v) => { if (v === 0 && showPrompt.value && myRoom.value) { joinAt.value = null; enterBreakout(myRoom.value.id) } })
 
 // ---------------------------------------------------------------- scène
 const pinnedId = ref<string | null>(null)
@@ -132,8 +284,8 @@ const cols = computed(() => { const n = people.value.length; return n <= 1 ? 1 :
 const pin = (id: string) => { pinnedId.value = pinnedId.value === id ? null : id }
 watch(people, (l) => { if (pinnedId.value && !l.some(p => p.id === pinnedId.value)) pinnedId.value = null })
 
-const panel = ref<'chat' | 'people' | null>(null)
-function openPanel(p: 'chat' | 'people') {
+const panel = ref<'chat' | 'people' | 'rooms' | 'activity' | null>(null)
+function openPanel(p: 'chat' | 'people' | 'rooms' | 'activity') {
   panel.value = panel.value === p ? null : p
   room.openChat(panel.value === 'chat')
   if (panel.value === 'people') loadMembers()
@@ -172,10 +324,6 @@ async function sendChat() {
 watch(() => room.chat.value.length, async () => { await nextTick(); chatList.value?.scrollTo({ top: chatList.value.scrollHeight }) })
 
 // ---------------------------------------------------------------- compteur, lien, raccourcis
-const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => { timer = setInterval(() => (now.value = Date.now()), 1000) })
-onBeforeUnmount(() => clearInterval(timer))
 const elapsed = computed(() => {
   const s = Math.max(0, Math.floor((now.value - startedAt.value) / 1000))
   const h = Math.floor(s / 3600)
@@ -196,17 +344,75 @@ onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 // ---------------------------------------------------------------- sortie
-const back = computed(() => (preview.value?.call.conversationId ? `/discussions/${preview.value.call.conversationId}` : '/'))
+const back = computed(() => (preview.value?.call.conversationId ? `/discussions/${preview.value.call.conversationId}` : '/reunions'))
+// Ferme la présence de cette connexion (rapport de présence). Un envoi « beacon » survit à la fermeture de l'onglet.
+function closePresence(beacon = false) {
+  if (!joinInfo.value) return
+  const url = `/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/presence/leave`
+  if (beacon && navigator.sendBeacon) navigator.sendBeacon(url)
+  else api(url, { method: 'POST' }).catch(() => {})
+}
+if (import.meta.client) window.addEventListener('pagehide', () => closePresence(true))
 async function leave() {
+  if (recorder.state.value === 'recording') await recorder.stop() // ne perd pas l'enregistrement de l'organisateur
+  liveFeed.stop()
+  closePresence()
   room.leave()
   await navigateTo(back.value)
 }
+// Mini-fenêtre : la vidéo de la zone principale passe au-dessus des autres fenêtres (Picture-in-Picture du navigateur).
+const pipSupported = ref(false)
+onMounted(() => { pipSupported.value = !!document.pictureInPictureEnabled })
+async function popOut() {
+  const v = document.querySelector('.zk-stage video') as HTMLVideoElement | null
+  if (!v || !document.pictureInPictureEnabled) return
+  try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await v.requestPictureInPicture() } catch { /* le navigateur refuse (onglet non visible, etc.) */ }
+}
+async function setCoHost(id: string, on: boolean) {
+  if (!joinInfo.value) return
+  const current = live.value?.settings.coHosts ?? []
+  const userIds = on ? [...current, id] : current.filter(x => x !== id)
+  modNote.value = null
+  try {
+    await api(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/cohosts`, { method: 'PUT', body: { userIds } })
+    modNote.value = 'Co-organisateurs mis à jour.'
+    liveFeed.refresh()
+  } catch (e) { modNote.value = errorMessage(e) }
+}
+async function saveSettings(body: { allowScreen?: boolean, allowChat?: boolean }) {
+  if (!joinInfo.value) return
+  modNote.value = null
+  try {
+    await api(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/settings`, { method: 'PATCH', body })
+    modNote.value = 'Réglage enregistré.'
+    liveFeed.refresh()
+  } catch (e) { modNote.value = errorMessage(e) }
+}
+const modNote = ref<string | null>(null)
+type ModAction =
+  | { action: 'mute' | 'admit' | 'deny' | 'remove', userId: string }
+  | { action: 'mute-all' | 'admit-all' }
+  | { action: 'lock' | 'waiting-room', enabled: boolean }
+const modDone: Record<string, string> = { mute: 'Micro coupé.', 'mute-all': 'Micro coupé pour tous les autres participants.', admit: 'Participant admis.', 'admit-all': 'Tous les participants en attente sont admis.', deny: 'Demande refusée.', remove: 'Participant retiré.', lock: 'Réglage enregistré.', 'waiting-room': 'Réglage enregistré.' }
+async function moderate(body: ModAction) {
+  if (!joinInfo.value) return
+  modNote.value = null
+  try {
+    await api(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/moderate`, { method: 'POST', body })
+    modNote.value = modDone[body.action] ?? 'Enregistré.'
+    liveFeed.refresh()
+  } catch (e) { modNote.value = errorMessage(e) }
+}
 async function endForAll() {
   if (!joinInfo.value) return
+  if (recorder.state.value === 'recording') await recorder.stop()
   try { await api(`/api/orgs/${orgId}/calls/${joinInfo.value.call.id}/end`, { method: 'POST' }) } catch { /* la sortie reste possible */ }
   await leave()
 }
 async function rejoin() {
+  currentBreakout.value = null
+  declined.value = false
+  liveFeed.stop()
   room.phase.value = 'idle'
   room.error.value = null
   await loadPreview()
@@ -230,9 +436,9 @@ const insideText = computed(() => {
     <!-- ERREUR / ACCÈS REFUSÉ -->
     <section v-if="previewError" class="zk-center" role="alert">
       <v-icon :icon="mdiAlertCircleOutline" size="40" class="mb-4" color="warning" />
-      <h1 class="zk-center__title">{{ previewError.status === 410 ? 'Réunion terminée' : previewError.status === 404 ? 'Réunion introuvable' : 'Impossible de rejoindre' }}</h1>
+      <h1 class="zk-center__title">{{ previewError.code === 'CALL_CANCELLED' ? 'Réunion annulée' : previewError.status === 410 ? 'Réunion terminée' : previewError.status === 404 ? 'Réunion introuvable' : 'Impossible de rejoindre' }}</h1>
       <p class="zk-center__text">{{ previewError.message }}</p>
-      <div class="d-flex ga-3 mt-6"><v-btn color="primary" to="/">Retour à l'accueil</v-btn><v-btn v-if="previewError.status >= 500 || !previewError.status" variant="tonal" @click="loadPreview">Réessayer</v-btn></div>
+      <div class="d-flex ga-3 mt-6"><v-btn color="primary" to="/reunions">Mes réunions</v-btn><v-btn v-if="previewError.status >= 500 || !previewError.status" variant="tonal" @click="loadPreview">Réessayer</v-btn></div>
     </section>
 
     <!-- SALLE D'ATTENTE -->
@@ -261,8 +467,21 @@ const insideText = computed(() => {
         <v-btn :to="back" variant="text" size="small" :prepend-icon="mdiArrowLeft" class="ml-n3 mb-4">Retour</v-btn>
         <h1 class="zk-lobby__title">{{ lobbyTitle }}</h1>
         <p class="zk-lobby__code">{{ preview.call.code }}</p>
+        <p v-if="startsText" class="zk-lobby__when"><v-icon :icon="mdiCalendarClock" size="18" /> {{ startsText }}<template v-if="preview.call.durationMin"> · {{ preview.call.durationMin }} min</template></p>
+        <p v-if="preview.call.description" class="zk-lobby__desc">{{ preview.call.description }}</p>
         <p class="zk-lobby__inside">{{ insideText }}</p>
-        <v-btn color="primary" size="x-large" class="zk-cta mt-6" :loading="joining" @click="join">Participer</v-btn>
+        <p v-if="preview.recording" class="zk-lobby__rec" role="status"><v-icon :icon="mdiRecordCircleOutline" size="18" /> Cette réunion est en cours d'enregistrement. En participant, vous en êtes informé(e).</p>
+        <p v-else-if="preview.host" class="zk-lobby__hint">En tant qu'organisateur, vous pourrez enregistrer la réunion : tous les participants en seront informés.</p>
+        <v-alert v-if="waitMs > 0" type="info" variant="tonal" density="compact" class="mt-4">La salle ouvre 10 minutes avant le début : ouverture dans <b class="zk-tabular">{{ clock(waitMs) }}</b>.</v-alert>
+        <v-alert v-if="waiting" type="info" variant="tonal" density="compact" class="mt-4" role="status">
+          Vous êtes dans la salle d'attente. L'organisateur va vous admettre.
+          <template #append><v-btn variant="text" size="small" @click="cancelRequest">Annuler</v-btn></template>
+        </v-alert>
+        <v-alert v-if="accessNote" type="warning" variant="tonal" density="compact" class="mt-4" role="alert">
+          {{ accessNote.message }}
+          <div v-if="accessNote.code === 'REMOVED' || accessNote.code === 'DENIED'" class="mt-2"><v-btn size="small" color="primary" variant="tonal" @click="requestAgain">Demander à rejoindre</v-btn></div>
+        </v-alert>
+        <v-btn color="primary" size="x-large" class="zk-cta mt-6" :loading="joining" :disabled="waitMs > 0 || waiting" @click="join">{{ waiting ? 'En attente…' : 'Participer' }}</v-btn>
         <v-alert v-if="room.error.value" type="error" density="compact" class="mt-4">{{ room.error.value }}</v-alert>
         <p class="zk-lobby__note">Les flux audio et vidéo sont chiffrés pendant le transport. Ils transitent par le serveur de la réunion : ce n'est pas du chiffrement de bout en bout.</p>
       </div>
@@ -284,6 +503,29 @@ const insideText = computed(() => {
       <button v-else-if="room.needsAudioStart.value" type="button" class="zk-banner zk-banner--action" @click="room.startAudio()"><v-icon :icon="mdiVolumeHigh" size="18" /> Appuyez pour activer le son</button>
       <div v-else-if="room.error.value" class="zk-banner zk-banner--warn" role="alert" @click="room.error.value = null"><v-icon :icon="mdiAlertCircleOutline" size="18" /> {{ room.error.value }}</div>
 
+      <div v-if="recorder.error.value" class="zk-banner zk-banner--warn zk-banner--2" role="alert" @click="recorder.error.value = null"><v-icon :icon="mdiAlertCircleOutline" size="18" /> {{ recorder.error.value }}</div>
+      <div v-else-if="roomNotice" class="zk-banner zk-banner--warn zk-banner--2" role="status" @click="roomNotice = null"><v-icon :icon="mdiAlertCircleOutline" size="18" /> {{ roomNotice }}</div>
+      <div v-if="broadcastMsg" class="zk-banner zk-banner--msg" role="status" @click="broadcastMsg = null"><v-icon :icon="mdiBullhornOutline" size="18" /> <b>L'organisateur :</b> {{ broadcastMsg }}</div>
+      <div v-if="currentBreakout && room.roomLabel.value" class="zk-roombar" role="status">
+        <span>{{ room.roomLabel.value }}</span>
+        <span v-if="bo?.status === 'closing' && bLeft !== null" class="zk-roombar__t"><v-icon :icon="mdiTimerSand" size="15" /> Fermeture dans {{ clock(bLeft) }}</span>
+        <span v-else-if="bLeft !== null" class="zk-roombar__t"><v-icon :icon="mdiTimerSand" size="15" /> {{ clock(bLeft) }}</span>
+        <button v-if="!isHost" type="button" @click="declined = true; backToMain()">Salle principale</button>
+      </div>
+
+      <div v-if="showPrompt" class="zk-prompt" role="alertdialog" aria-label="Salles de groupe">
+        <h3>Les salles de groupe sont ouvertes</h3>
+        <template v-if="myRoom">
+          <p>Vous êtes assigné(e) à <b>{{ myRoom.name }}</b>.<template v-if="autoLeft !== null"> Entrée automatique dans {{ autoLeft }} s.</template></p>
+          <div class="d-flex ga-2"><v-btn color="primary" :loading="switchingRoom" @click="enterBreakout(myRoom.id)">Rejoindre maintenant</v-btn><v-btn variant="text" @click="declined = true">Plus tard</v-btn></div>
+        </template>
+        <template v-else>
+          <p>Choisissez une salle :</p>
+          <div class="zk-prompt__list"><v-btn v-for="r in bo?.rooms" :key="r.id" variant="tonal" size="small" @click="enterBreakout(r.id)">{{ r.name }}</v-btn></div>
+          <v-btn variant="text" size="small" class="mt-2" @click="declined = true">Rester dans la salle principale</v-btn>
+        </template>
+      </div>
+
       <div class="zk-call__body" :class="{ 'has-panel': panel }">
         <div class="zk-stage" :class="{ 'has-spot': spotlight }" :style="{ '--cols': cols }">
           <template v-if="spotlight">
@@ -297,9 +539,14 @@ const insideText = computed(() => {
           </template>
         </div>
 
-        <aside v-if="panel" class="zk-panel-side" :aria-label="panel === 'chat' ? 'Discussion de la réunion' : 'Participants'">
-          <header><h2>{{ panel === 'chat' ? 'Discussion' : `Participants (${people.length})` }}</h2><button type="button" class="zk-icon" aria-label="Fermer" @click="panel = null; room.openChat(false)"><v-icon :icon="mdiClose" size="20" /></button></header>
-          <template v-if="panel === 'chat'">
+        <CallBreakoutPanel v-if="panel === 'rooms' && isHost && bo && joinInfo" :org-id="orgId" :call-id="joinInfo.call.id" :state="bo" :people="people" :my-id="joinInfo.me.id" :in-room="currentBreakout"
+          @refresh="liveFeed.refresh()" @visit="enterBreakout" @back="backToMain()" @close="panel = null" />
+        <aside v-else-if="panel && panel !== 'rooms'" class="zk-panel-side" :aria-label="panel === 'chat' ? 'Discussion de la réunion' : panel === 'activity' ? 'Sondages et questions' : 'Participants'">
+          <header><h2>{{ panel === 'chat' ? 'Discussion' : panel === 'activity' ? 'Sondages et questions' : `Participants (${people.length})` }}</h2><button type="button" class="zk-icon" aria-label="Fermer" @click="panel = null; room.openChat(false)"><v-icon :icon="mdiClose" size="20" /></button></header>
+          <template v-if="panel === 'activity' && joinInfo">
+            <CallInteractivePanel :org-id="orgId" :call-id="joinInfo.call.id" :host="isHost" :poll="live?.poll ?? null" :questions="live?.questions ?? []" @refresh="liveFeed.refresh()" />
+          </template>
+          <template v-else-if="panel === 'chat'">
             <p class="zk-panel-side__note">Ces messages ne sont visibles que pendant la réunion et disparaissent à sa fin.</p>
             <div ref="chatList" class="zk-chat">
               <p v-if="!room.chat.value.length" class="zk-chat__empty">Aucun message pour l'instant.</p>
@@ -315,12 +562,44 @@ const insideText = computed(() => {
               <p class="mb-2">Invitez un membre de votre organisation avec ce lien :</p>
               <button type="button" class="zk-invite__btn" @click="copyLink"><v-icon :icon="copied ? mdiCheck : mdiContentCopy" size="16" /> {{ copied ? 'Lien copié' : preview?.call.code }}</button>
             </div>
+            <div v-if="isHost" class="zk-host">
+              <div v-if="live?.waiting.length" class="zk-host__wait" aria-live="polite">
+                <div class="d-flex align-center justify-space-between mb-2">
+                  <strong>En attente ({{ live.waiting.length }})</strong>
+                  <v-btn v-if="live.waiting.length > 1" size="x-small" variant="tonal" @click="moderate({ action: 'admit-all' })">Tout admettre</v-btn>
+                </div>
+                <div v-for="w in live.waiting" :key="w.id" class="zk-host__row">
+                  <UserAvatar :id="w.id" :name="w.name" :size="30" />
+                  <span class="flex-1-1 text-truncate">{{ w.name }}</span>
+                  <v-btn size="x-small" variant="text" :aria-label="`Refuser ${w.name}`" @click="moderate({ action: 'deny', userId: w.id })">Refuser</v-btn>
+                  <v-btn size="x-small" color="primary" :aria-label="`Admettre ${w.name}`" @click="moderate({ action: 'admit', userId: w.id })">Admettre</v-btn>
+                </div>
+              </div>
+              <v-switch :model-value="!!live?.settings.waitingRoom" density="compact" hide-details color="primary" label="Salle d'attente" @update:model-value="(v: boolean | null) => moderate({ action: 'waiting-room', enabled: !!v })" />
+              <v-switch :model-value="!!live?.settings.locked" density="compact" hide-details color="primary" label="Verrouiller la réunion" @update:model-value="(v: boolean | null) => moderate({ action: 'lock', enabled: !!v })" />
+              <v-switch :model-value="!!live?.settings.allowScreen" density="compact" hide-details color="primary" label="Partage d'écran autorisé" @update:model-value="(v: boolean | null) => saveSettings({ allowScreen: !!v })" />
+              <v-switch :model-value="!!live?.settings.allowChat" density="compact" hide-details color="primary" label="Chat autorisé (réactions et main levée aussi)" @update:model-value="(v: boolean | null) => saveSettings({ allowChat: !!v })" />
+              <div v-if="members.length > 1" class="zk-host__cohosts">
+                <p class="text-caption zk-muted mb-1">Co-organisateurs</p>
+                <v-switch v-for="m in members.filter(x => x.id !== joinInfo?.me.id)" :key="m.id" :model-value="!!live?.settings.coHosts.includes(m.id)" density="compact" hide-details color="primary" :label="m.displayName" @update:model-value="(v: boolean | null) => setCoHost(m.id, !!v)" />
+              </div>
+              <v-btn v-if="people.length > 1" size="small" variant="tonal" block class="mt-2" :prepend-icon="mdiMicrophoneOff" @click="moderate({ action: 'mute-all' })">Couper le micro de tous</v-btn>
+              <v-btn size="small" variant="text" block class="mt-1" :prepend-icon="mdiDownload" :href="`/api/orgs/${orgId}/calls/${joinInfo?.call.id}/presence/report`">Rapport de présence (CSV)</v-btn>
+            </div>
+            <p v-if="modNote" class="text-caption zk-muted mx-3 mt-2 mb-0" role="status">{{ modNote }}</p>
             <ul class="zk-people">
               <li v-for="p in people" :key="p.id">
                 <UserAvatar :id="p.id" :name="p.name" :size="34" />
                 <span class="zk-people__name">{{ p.name }}<small v-if="p.isLocal"> (vous)</small></span>
                 <v-icon v-if="p.hand" :icon="mdiHandBackRight" size="16" color="warning" />
                 <v-icon :icon="p.mic ? mdiMicrophone : mdiMicrophoneOff" size="16" :class="{ 'text-error': !p.mic }" />
+                <v-menu v-if="isHost && !p.isLocal">
+                  <template #activator="{ props: mp }"><button v-bind="mp" type="button" class="zk-icon" :aria-label="`Actions pour ${p.name}`"><v-icon :icon="mdiDotsVertical" size="18" /></button></template>
+                  <v-list density="compact">
+                    <v-list-item title="Couper le micro" :disabled="!p.mic" @click="moderate({ action: 'mute', userId: p.id })" />
+                    <v-list-item title="Retirer de la réunion" base-color="error" @click="moderate({ action: 'remove', userId: p.id })" />
+                  </v-list>
+                </v-menu>
               </li>
             </ul>
             <div v-if="invitable.length" class="zk-inv">
@@ -343,7 +622,7 @@ const insideText = computed(() => {
       <div class="zk-sr" aria-live="polite">{{ speaking.length ? `${speaking.join(', ')} parle` : '' }}</div>
 
       <footer class="zk-bar">
-        <div class="zk-bar__info"><span class="zk-tabular">{{ elapsed }}</span><span class="zk-bar__sep">|</span><span class="zk-bar__code">{{ joinInfo?.call.code }}</span></div>
+        <div class="zk-bar__info"><span v-if="recording" class="zk-rec" role="status" :title="isHost ? 'Enregistrement en cours' : 'Cette réunion est enregistrée'"><i /> REC <span class="zk-tabular">{{ recElapsed }}</span></span><span class="zk-tabular">{{ elapsed }}</span><span class="zk-bar__sep">|</span><span class="zk-bar__code">{{ joinInfo?.call.code }}</span></div>
         <div class="zk-bar__main">
           <div class="zk-split">
             <button type="button" class="zk-round" :class="{ off: !room.micOn.value }" :aria-pressed="!room.micOn.value" aria-label="Micro (Ctrl+D)" title="Micro (Ctrl+D)" @click="room.toggleMic()"><v-icon :icon="room.micOn.value ? mdiMicrophone : mdiMicrophoneOff" /></button>
@@ -377,7 +656,11 @@ const insideText = computed(() => {
           </v-menu>
         </div>
         <div class="zk-bar__side">
+          <button v-if="isHost && recorder.supported()" type="button" class="zk-round zk-round--ghost" :class="{ 'is-rec': recorder.state.value === 'recording' }" :disabled="recBusy || (!!live?.recording && recorder.state.value === 'idle')" :aria-label="recorder.state.value === 'recording' ? 'Arrêter l\'enregistrement' : 'Enregistrer la réunion'" :title="recorder.state.value === 'recording' ? 'Arrêter l\'enregistrement' : live?.recording ? 'Un enregistrement est déjà en cours' : 'Enregistrer la réunion'" @click="toggleRecording"><v-icon :icon="recorder.state.value === 'recording' ? mdiStopCircleOutline : mdiRecordCircleOutline" /></button>
+          <button v-if="isHost" type="button" class="zk-round zk-round--ghost" :class="{ active: panel === 'rooms' }" aria-label="Salles de groupe" title="Salles de groupe" @click="openPanel('rooms')"><v-icon :icon="mdiDoorOpen" /></button>
           <button type="button" class="zk-round zk-round--ghost" :class="{ active: panel === 'people' }" aria-label="Participants" @click="openPanel('people')"><v-icon :icon="mdiAccountGroupOutline" /><small>{{ people.length }}</small></button>
+          <button v-if="pipSupported" type="button" class="zk-round zk-round--ghost" aria-label="Mini-fenêtre vidéo" title="Mini-fenêtre vidéo" @click="popOut"><v-icon :icon="mdiPictureInPictureBottomRight" /></button>
+          <button type="button" class="zk-round zk-round--ghost" :class="{ active: panel === 'activity' }" aria-label="Sondages et questions" title="Sondages et questions" @click="openPanel('activity')"><v-icon :icon="mdiPoll" /></button>
           <button type="button" class="zk-round zk-round--ghost" :class="{ active: panel === 'chat' }" aria-label="Discussion" @click="openPanel('chat')"><v-icon :icon="mdiMessageTextOutline" /><i v-if="room.unreadChat.value" class="zk-dot" /></button>
         </div>
       </footer>
@@ -441,6 +724,7 @@ const insideText = computed(() => {
 }
 .zk-invite { padding: 8px 18px 12px; font-size: 0.85rem; color: #4a5550; &__btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #cfd8d4; background: #f6f8f7; border-radius: 8px; padding: 8px 12px; font-family: ui-monospace, monospace; cursor: pointer; color: #1a1f1d; &:hover { background: #eef2f0; } } }
 .zk-inv { padding: 0 18px 16px; border-top: 1px solid #e4e8e6; h3 { margin: 14px 0 6px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7570; } ul { list-style: none; margin: 0; padding: 0; li { display: flex; align-items: center; gap: 10px; padding: 6px 0; } } &__err { color: #b3261e; font-size: 0.8rem; margin: 0 0 6px; } &__btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #cfd8d4; background: #f6f8f7; border-radius: 16px; padding: 3px 11px; font-size: 0.8rem; cursor: pointer; color: #0b6e4f; &:hover:not(:disabled) { background: #eaf5ef; } &:disabled { opacity: 0.5; } } }
+.zk-host { display: grid; gap: 4px; padding: 8px 12px 12px; margin: 0 6px 8px; border-radius: 12px; background: rgba(var(--v-theme-on-surface), 0.05); &__wait { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.1); } &__row { display: flex; align-items: center; gap: 8px; padding: 4px 0; } }
 .zk-people { list-style: none; margin: 0; padding: 4px 12px 16px; overflow-y: auto; li { display: flex; align-items: center; gap: 10px; padding: 8px 6px; } &__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; small { opacity: 0.6; } } }
 
 /* Barre de commandes */
@@ -455,8 +739,22 @@ const insideText = computed(() => {
 .zk-menu { min-width: 220px; }
 .zk-emojis { display: flex; gap: 2px; padding: 6px; background: #fff; border-radius: 12px; button { width: 42px; height: 42px; font-size: 1.5rem; border: 0; background: transparent; border-radius: 8px; cursor: pointer; &:hover { background: #eef2f0; } } }
 
+/* Réunion planifiée, enregistrement, salles de groupe */
+.zk-lobby__when { margin: 14px 0 0; display: flex; align-items: center; gap: 8px; opacity: 0.9; }
+.zk-lobby__desc { margin: 8px 0 0; font-size: 0.9rem; opacity: 0.75; white-space: pre-line; }
+.zk-lobby__rec { margin: 14px 0 0; display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: rgba(229, 72, 77, 0.16); color: #ffd9da; font-size: 0.85rem; .v-icon { color: #ff6b70; margin-top: 1px; } }
+.zk-lobby__hint { margin: 14px 0 0; font-size: 0.82rem; opacity: 0.6; }
+.zk-rec { display: inline-flex; align-items: center; gap: 6px; color: #ff8a8e; font-weight: 700; font-size: 0.8rem; letter-spacing: 0.04em; i { width: 9px; height: 9px; border-radius: 50%; background: #e5484d; animation: zk-blink 1.4s ease-in-out infinite; } }
+@keyframes zk-blink { 50% { opacity: 0.25; } }
+.zk-round.is-rec { background: #e5484d; color: #fff; }
+.zk-round:disabled { opacity: 0.45; cursor: default; }
+.zk-roombar { position: absolute; z-index: 9; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; border-radius: 22px; background: #0b6e4f; color: #fff; font-size: 0.85rem; font-weight: 600; button { border: 0; border-radius: 16px; padding: 4px 12px; background: rgba(255, 255, 255, 0.18); color: #fff; cursor: pointer; font-size: 0.8rem; &:hover { background: rgba(255, 255, 255, 0.28); } } &__t { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; font-variant-numeric: tabular-nums; } }
+.zk-prompt { position: absolute; z-index: 15; right: 16px; bottom: 100px; width: min(340px, calc(100% - 32px)); padding: 16px 18px; border-radius: 14px; background: #fff; color: #1a1f1d; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); h3 { margin: 0 0 6px; font-size: 1rem; } p { margin: 0 0 12px; font-size: 0.9rem; } &__list { display: flex; flex-wrap: wrap; gap: 6px; } }
+
 /* Bannières et réactions */
 .zk-banner { position: absolute; z-index: 10; top: 12px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; background: #f2b13c; color: #2a1d00; font-size: 0.85rem; border: 0; &--action { background: #3ccf91; color: #06281a; cursor: pointer; font-weight: 600; } &--warn { background: #ffd7d2; color: #5b1008; cursor: pointer; } }
+.zk-banner--2 { top: 56px; }
+.zk-banner--msg { background: #fff; color: #1a1f1d; cursor: pointer; top: 56px; max-width: min(560px, 92%); }
 .zk-reactions { position: absolute; inset: 0 0 90px 0; pointer-events: none; overflow: hidden; span { position: absolute; bottom: 0; display: flex; flex-direction: column; align-items: center; animation: zk-rise 3.2s ease-out forwards; b { font-size: 2.2rem; font-weight: 400; } small { font-size: 0.7rem; background: rgba(0, 0, 0, 0.55); padding: 1px 7px; border-radius: 8px; } } }
 @keyframes zk-rise { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 15% { opacity: 1; transform: translateY(-40px) scale(1); } 100% { transform: translateY(-46vh); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .zk-reactions span { animation-duration: 0.01s; } }
