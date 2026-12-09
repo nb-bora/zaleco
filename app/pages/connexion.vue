@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { mdiEyeOffOutline, mdiEyeOutline, mdiArrowLeft, mdiClose, mdiAccountPlusOutline, mdiAlertCircleOutline, mdiKeyboardCaps } from '@mdi/js'
+import { mdiEyeOffOutline, mdiEyeOutline, mdiArrowLeft, mdiClose, mdiAccountPlusOutline, mdiAlertCircleOutline, mdiKeyboardCaps, mdiEmailOutline, mdiLockOutline, mdiShieldCheckOutline, mdiCheckCircleOutline } from '@mdi/js'
 
 definePageMeta({ layout: 'auth', public: true })
 useHead({ title: 'Connexion · ZALEKO' })
 
 // Parcours « identifiant d'abord » : choix du compte (si mémorisé) → e-mail → mot de passe.
-type Step = 'chooser' | 'email' | 'password'
+type Step = 'chooser' | 'email' | 'password' | 'otp'
 
 const route = useRoute()
 const session = useSession()
 const { accounts, remember: rememberAccount, forget } = useRememberedAccounts()
 const { capsLock, trackCapsLock } = useCapsLock()
 const countdown = useCountdown()
+const resend = useCountdown()
 
 const prefill = typeof route.query.email === 'string' ? normalizeEmail(route.query.email) : ''
 const step = ref<Step>(prefill ? 'password' : accounts.value.length ? 'chooser' : 'email')
@@ -26,6 +27,16 @@ const suggestion = computed(() => (step.value === 'email' ? suggestEmail(email.v
 
 const emailField = ref<{ focus: () => void } | null>(null)
 const passwordField = ref<{ focus: () => void } | null>(null)
+const codeInput = ref<{ focus: () => void } | null>(null)
+
+// Seconde étape : code reçu par e-mail (double authentification à chaque connexion).
+const code = ref('')
+const otpBusy = ref(false)
+const otpEmail = ref('')
+const otpError = ref<string | null>(null)
+const otpInfo = ref<string | null>(null)
+const otpDead = ref(false) // code expiré / épuisé : il faut recommencer avec le mot de passe
+const shake = ref(false)
 const knownName = computed(() => accounts.value.find(a => a.email === normalizeEmail(email.value))?.name ?? null)
 const locked = computed(() => countdown.remaining.value > 0)
 
@@ -38,6 +49,7 @@ function go(next: Step) {
 function focusStep() {
   if (step.value === 'email') emailField.value?.focus()
   else if (step.value === 'password') passwordField.value?.focus()
+  else if (step.value === 'otp') codeInput.value?.focus()
 }
 
 function submitEmail() {
@@ -56,21 +68,86 @@ function choose(account: RememberedAccount) {
   go('password')
 }
 
+interface LoginDone { ok: true, displayName: string, emailVerified: boolean }
+interface LoginOtp { otpRequired: true, email: string, retryAfter: number, expiresIn: number }
+type LoginResult = LoginDone | LoginOtp
+
+async function finish(res: LoginDone) {
+  if (remember.value) rememberAccount(email.value, res.displayName)
+  await session.refresh()
+  // Adresse pas encore confirmée : on passe d'abord par la vérification, en gardant la destination.
+  if (!res.emailVerified) await navigateTo({ path: '/verification', query: route.query.suite ? { suite: route.query.suite } : {} }, { replace: true })
+  else await navigateTo(safeNext(route.query.suite), { replace: true })
+}
+
+async function submitCode() {
+  if (otpBusy.value || otpDead.value || code.value.length !== 6) return
+  otpBusy.value = true
+  otpError.value = null
+  otpInfo.value = null
+  try {
+    await finish(await api<LoginDone>('/api/auth/login/verify', { method: 'POST', body: { code: code.value } }))
+  } catch (e) {
+    otpError.value = errorMessage(e)
+    const reason = (e as { data?: { data?: { reason?: string } } })?.data?.data?.reason
+    otpDead.value = reason === 'locked' || reason === 'missing'
+    code.value = ''
+    shake.value = false
+    nextTick(() => { shake.value = true; codeInput.value?.focus() })
+  } finally {
+    otpBusy.value = false
+  }
+}
+
+async function resendCode() {
+  if (resend.remaining.value || otpDead.value) return
+  otpError.value = null
+  otpInfo.value = null
+  try {
+    const r = await api<{ retryAfter: number }>('/api/auth/login/resend', { method: 'POST' })
+    otpInfo.value = 'Nouveau code envoyé. Le précédent ne fonctionne plus.'
+    resend.start(r.retryAfter)
+    code.value = ''
+    codeInput.value?.focus()
+  } catch (e) {
+    const wait = retryAfterOf(e)
+    if (wait) resend.start(wait)
+    else otpDead.value = true
+    otpError.value = errorMessage(e)
+  }
+}
+
+function restart() {
+  code.value = ''
+  otpError.value = null
+  otpInfo.value = null
+  otpDead.value = false
+  go('password')
+}
+
 async function submitPassword() {
   if (busy.value || locked.value) return
   if (!password.value) { formError.value = 'Saisissez votre mot de passe.'; return }
   busy.value = true
   formError.value = null
   try {
-    const res = await api<{ displayName: string, emailVerified: boolean }>('/api/auth/login', {
+    const res = await api<LoginResult>('/api/auth/login', {
       method: 'POST',
       body: { email: email.value, password: password.value, remember: remember.value },
     })
-    if (remember.value) rememberAccount(email.value, res.displayName)
-    await session.refresh()
-    // Adresse pas encore confirmée : on passe d'abord par la vérification, en gardant la destination.
-    if (!res.emailVerified) await navigateTo({ path: '/verification', query: route.query.suite ? { suite: route.query.suite } : {} }, { replace: true })
-    else await navigateTo(safeNext(route.query.suite), { replace: true })
+    if ('otpRequired' in res) {
+      // Mot de passe correct : aucune session n'existe encore, le code reçu par e-mail est exigé.
+      otpEmail.value = res.email
+      code.value = ''
+      otpError.value = null
+      otpInfo.value = null
+      otpDead.value = false
+      resend.start(res.retryAfter)
+      password.value = ''
+      go('otp')
+    } else {
+      await finish(res)
+    }
   } catch (e) {
     const wait = retryAfterOf(e)
     if (wait) countdown.start(wait)
@@ -126,7 +203,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
 
         <form novalidate @submit.prevent="submitEmail">
           <AuthField
-            id="login-email" ref="emailField" v-model="email" label="Adresse e-mail" type="email"
+            id="login-email" ref="emailField" v-model="email" label="Adresse e-mail" type="email" :prepend-inner-icon="mdiEmailOutline"
             name="username" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false"
             placeholder="nom@exemple.com" :error="emailError" @update:model-value="emailError = null"
           >
@@ -151,7 +228,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
       </section>
 
       <!-- 3. Mot de passe -->
-      <section v-else key="password" aria-labelledby="t-password">
+      <section v-else-if="step === 'password'" key="password" aria-labelledby="t-password">
         <h1 id="t-password" class="zk-title">{{ knownName ? `Bonjour ${knownName.split(' ')[0]}` : 'Bienvenue' }}</h1>
 
         <button type="button" class="zk-chip" :aria-label="`Changer de compte (actuel : ${email})`" @click="go(accounts.length ? 'chooser' : 'email')">
@@ -165,7 +242,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
           <input type="email" name="username" autocomplete="username" :value="email" class="zk-sr" tabindex="-1" aria-hidden="true" readonly>
 
           <AuthField
-            id="login-password" ref="passwordField" v-model="password" label="Mot de passe"
+            id="login-password" ref="passwordField" v-model="password" label="Mot de passe" :prepend-inner-icon="mdiLockOutline"
             :type="show ? 'text' : 'password'" name="password" autocomplete="current-password"
             :disabled="busy" @keydown="trackCapsLock" @keyup="trackCapsLock" @update:model-value="formError = null"
           >
@@ -206,6 +283,43 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
         <p class="zk-note">
           Sur un appareil partagé, décochez « Rester connecté » : la session se fermera avec le navigateur.
         </p>
+      </section>
+
+      <!-- 4. Code de connexion reçu par e-mail -->
+      <section v-else key="otp" aria-labelledby="t-otp">
+        <div class="zk-otp-icon"><v-icon :icon="mdiShieldCheckOutline" size="26" /></div>
+        <h1 id="t-otp" class="zk-title">Confirmez votre connexion</h1>
+        <p class="zk-lead">
+          Nous avons envoyé un code à 6 chiffres à<br>
+          <strong class="zk-strong">{{ otpEmail }}</strong>
+        </p>
+
+        <form novalidate @submit.prevent="submitCode">
+          <AuthCodeInput ref="codeInput" v-model="code" :disabled="otpBusy || otpDead" :error="shake && !!otpError" @complete="submitCode" />
+
+          <Transition name="zk-fade" mode="out-in">
+            <div v-if="otpError" key="e" class="zk-alert" role="alert">
+              <v-icon :icon="mdiAlertCircleOutline" size="18" /><span>{{ otpError }}</span>
+            </div>
+            <div v-else-if="otpInfo" key="i" class="zk-alert zk-alert--ok" role="status">
+              <v-icon :icon="mdiCheckCircleOutline" size="18" /><span>{{ otpInfo }}</span>
+            </div>
+          </Transition>
+
+          <v-btn v-if="otpDead" color="primary" size="large" block class="zk-cta mt-6" @click="restart">Recommencer la connexion</v-btn>
+          <v-btn v-else type="submit" color="primary" size="large" block class="zk-cta mt-6" :loading="otpBusy" :disabled="code.length !== 6 || !resend.remaining.value">Se connecter</v-btn>
+        </form>
+
+        <p v-if="!otpDead && resend.remaining.value" class="zk-switch">
+          Ce code est valable 2 minutes. Rien reçu ? Regardez dans les courriers indésirables ;
+          un nouveau code pourra être demandé dans <strong class="zk-strong">{{ resend.label.value }}</strong>.
+        </p>
+        <div v-else-if="!otpDead" class="zk-expired" role="status">
+          <p class="zk-switch">Le code a expiré.</p>
+          <v-btn variant="tonal" color="primary" block class="mt-2" @click="resendCode">Envoyer un nouveau code</v-btn>
+        </div>
+        <button type="button" class="zk-back" @click="restart"><v-icon :icon="mdiArrowLeft" size="16" /> Retour</button>
+        <p class="zk-note">Ce code protège votre compte : même avec votre mot de passe, personne ne peut se connecter sans l'avoir reçu dans votre boîte e-mail.</p>
       </section>
     </Transition>
   </div>
@@ -294,6 +408,16 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
   :deep(.v-label) { font-size: 0.9rem; opacity: 0.85; }
 }
 
+.zk-otp-icon {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.1);
+}
 .zk-back {
   display: inline-flex;
   align-items: center;

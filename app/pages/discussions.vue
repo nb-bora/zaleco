@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup } from '@mdi/js'
+import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup, mdiLockOutline, mdiMagnifyRemoveOutline } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { ConversationSummary } from '~/composables/useConversations'
 
@@ -15,21 +15,36 @@ const search = ref('')
 const newDialog = ref(false)
 const activeId = computed(() => (route.params.id as string | undefined) ?? null)
 
+type Filter = 'all' | 'unread' | 'group'
+const filter = ref<Filter>('all')
+const unreadCount = computed(() => convs.list.value.filter(c => convs.unread(c) > 0).length)
+const groupCount = computed(() => convs.list.value.filter(c => c.kind === 'group').length)
+const filters = computed<{ value: Filter, label: string, count?: number }[]>(() => [
+  { value: 'all', label: 'Toutes' },
+  { value: 'unread', label: 'Non lues', count: unreadCount.value },
+  { value: 'group', label: 'Groupes', count: groupCount.value },
+])
+
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
-  if (!q) return convs.list.value
-  return convs.list.value.filter(c => convs.titleOf(c).toLowerCase().includes(q) || c.members.some(m => m.displayName.toLowerCase().includes(q)))
+  return convs.list.value.filter((c) => {
+    if (filter.value === 'unread' && !convs.unread(c)) return false
+    if (filter.value === 'group' && c.kind !== 'group') return false
+    return !q || convs.titleOf(c).toLowerCase().includes(q) || c.members.some(m => m.displayName.toLowerCase().includes(q))
+  })
 })
 
 function preview(c: ConversationSummary) {
-  if (!c.last) return 'Aucun message pour l\'instant'
+  if (!c.last) return "Aucun message pour l'instant"
+  // Un message chiffré n'est lisible que dans la conversation ouverte : la liste n'affiche pas de texte déchiffré.
+  const text = c.last.encrypted ? 'Message chiffré' : (c.last.body || attachmentLabel(c.last.attachment))
   const mine = c.last.senderId === session.user.value?.id
-  if (mine) return `Vous : ${c.last.body}`
+  if (mine) return `Vous : ${text}`
   if (c.kind === 'group') {
     const who = c.members.find(m => m.id === c.last!.senderId)?.displayName.split(/\s+/)[0]
-    return who ? `${who} : ${c.last.body}` : c.last.body
+    return who ? `${who} : ${text}` : text
   }
-  return c.last.body
+  return text
 }
 
 // Ouverture directe du dialogue depuis l'accueil (?nouveau=1).
@@ -46,15 +61,23 @@ watch(() => route.query.nouveau, (v) => {
     <!-- Liste des conversations -->
     <aside v-show="!mobile || !activeId" class="zk-chat__list" aria-label="Conversations">
       <div class="zk-chat__list-head">
-        <h1 class="text-h5">Discussions</h1>
+        <div>
+          <h1 class="text-h5">Discussions</h1>
+          <p class="zk-chat__sub">{{ unreadCount ? `${unreadCount} conversation${unreadCount > 1 ? 's' : ''} non lue${unreadCount > 1 ? 's' : ''}` : 'Tout est à jour' }}</p>
+        </div>
         <v-tooltip text="Nouvelle discussion">
           <template #activator="{ props }">
             <v-btn v-bind="props" :icon="mdiSquareEditOutline" variant="tonal" color="primary" size="small" aria-label="Nouvelle discussion" @click="newDialog = true" />
           </template>
         </v-tooltip>
       </div>
-      <div class="px-4 pb-3">
-        <v-text-field v-model="search" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher" density="compact" variant="solo-filled" flat clearable hide-details rounded="lg" />
+      <div class="zk-chat__search">
+        <v-text-field v-model="search" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une personne ou un groupe" density="comfortable" variant="solo-filled" flat clearable hide-details rounded="lg" aria-label="Rechercher une discussion" />
+      </div>
+      <div class="zk-chat__filters" role="tablist" aria-label="Filtrer les discussions">
+        <button v-for="f in filters" :key="f.value" type="button" role="tab" class="zk-pill" :class="{ 'is-active': filter === f.value }" :aria-selected="filter === f.value" @click="filter = f.value">
+          {{ f.label }}<span v-if="f.count" class="zk-pill__n">{{ f.count }}</span>
+        </button>
       </div>
 
       <div class="zk-chat__list-body">
@@ -67,7 +90,9 @@ watch(() => route.query.nouveau, (v) => {
         <EmptyState v-else-if="!convs.list.value.length" :icon="mdiChatOutline" title="Aucune discussion" text="Écrivez à un membre ou créez un groupe.">
           <v-btn color="primary" @click="newDialog = true">Nouvelle discussion</v-btn>
         </EmptyState>
-        <p v-else-if="!filtered.length" class="text-center zk-muted py-8">Aucun résultat pour « {{ search }} »</p>
+        <EmptyState v-else-if="!filtered.length" :icon="mdiMagnifyRemoveOutline" :title="search ? 'Aucun résultat' : filter === 'unread' ? 'Rien à lire' : 'Aucun groupe'" :text="search ? `Aucune discussion ne correspond à « ${search} ».` : filter === 'unread' ? 'Toutes vos discussions sont à jour.' : 'Créez un groupe pour échanger à plusieurs.'">
+          <v-btn v-if="search || filter !== 'all'" variant="tonal" @click="search = ''; filter = 'all'">Tout afficher</v-btn>
+        </EmptyState>
 
         <nav v-else class="zk-chat__items">
           <NuxtLink
@@ -79,11 +104,11 @@ watch(() => route.query.nouveau, (v) => {
             <v-avatar v-else size="46" color="secondary" variant="tonal" class="zk-conv__group"><v-icon :icon="mdiAccountGroup" /></v-avatar>
             <div class="zk-conv__body">
               <div class="zk-conv__row">
-                <span class="zk-conv__title">{{ convs.titleOf(c) }}</span>
+                <span class="zk-conv__title">{{ convs.titleOf(c) }}<v-icon v-if="c.e2ee" :icon="mdiLockOutline" size="13" class="zk-conv__lock" aria-label="Chiffrée de bout en bout" /></span>
                 <span class="zk-conv__time zk-tabular">{{ formatListDate(c.last?.at ?? c.updatedAt) }}</span>
               </div>
               <div class="zk-conv__row">
-                <span class="zk-conv__preview">{{ preview(c) }}</span>
+                <span class="zk-conv__preview"><v-icon v-if="c.last?.encrypted" :icon="mdiLockOutline" size="12" class="mr-1" />{{ preview(c) }}</span>
                 <span v-if="convs.unread(c)" class="zk-conv__badge" :aria-label="`${convs.unread(c)} non lus`">{{ convs.unread(c) > 99 ? '99+' : convs.unread(c) }}</span>
               </div>
             </div>
@@ -125,7 +150,16 @@ watch(() => route.query.nouveau, (v) => {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 20px 16px 14px 20px;
+    padding: 22px 16px 14px 20px;
+  }
+  &__sub { margin: 2px 0 0; font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.55); }
+  &__search { padding: 0 16px 10px; }
+  &__filters {
+    display: flex;
+    gap: 6px;
+    padding: 0 16px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   &__list-body {
     flex: 1;
@@ -154,8 +188,22 @@ watch(() => route.query.nouveau, (v) => {
   text-decoration: none;
   color: inherit;
   transition: background-color 140ms var(--zk-ease);
-  &:hover { background: rgba(var(--v-theme-on-surface), 0.04); }
-  &.is-active { background: rgba(var(--v-theme-primary), 0.11); }
+  position: relative;
+  &:hover { background: rgba(var(--v-theme-on-surface), 0.045); }
+  &.is-active {
+    background: rgba(var(--v-theme-primary), 0.1);
+    &::before {
+      content: '';
+      position: absolute;
+      left: -8px;
+      top: 14px;
+      bottom: 14px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: rgb(var(--v-theme-primary));
+    }
+  }
+  &__lock { margin-left: 6px; vertical-align: -1px; color: rgb(var(--v-theme-success)); }
 
   &__body { flex: 1; min-width: 0; }
   &__row {
@@ -183,6 +231,7 @@ watch(() => route.query.nouveau, (v) => {
     overflow: hidden;
     text-overflow: ellipsis;
     margin-top: 2px;
+    min-width: 0;
   }
   &__badge {
     flex: none;
@@ -197,7 +246,36 @@ watch(() => route.query.nouveau, (v) => {
     color: rgb(var(--v-theme-on-primary));
     background: rgb(var(--v-theme-primary));
   }
+  &.is-unread &__title { font-weight: 700; }
   &.is-unread &__preview { color: rgba(var(--v-theme-on-surface), 0.85); font-weight: 500; }
   &.is-unread &__time { color: rgb(var(--v-theme-primary)); font-weight: 600; }
+}
+.zk-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 550;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  transition: background-color 140ms var(--zk-ease), color 140ms var(--zk-ease);
+  &:hover { background: rgba(var(--v-theme-on-surface), 0.09); }
+  &.is-active { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.13); }
+  &__n {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: rgb(var(--v-theme-on-primary));
+    background: rgb(var(--v-theme-primary));
+  }
 }
 </style>

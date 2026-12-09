@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
-  mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiChatOutline, mdiMessageAlertOutline,
+  mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
+import type { Envelope } from '~/utils/e2ee/engine'
 
-interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string }
-interface Outgoing { clientMsgId: string, body: string, createdAt: string, status: 'sending' | 'failed', error?: string }
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean }
+interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string }
 interface Page { messages: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number }
 
 const route = useRoute()
 const session = useSession()
 const convs = useConversations()
+const e2ee = useE2ee()
 const { mobile } = useDisplay()
 const online = useOnline()
 
@@ -59,7 +61,7 @@ async function loadInitial() {
   state.value = 'loading'
   try {
     const page = await api<Page>(`${base}/messages?limit=50`)
-    messages.value = page.messages
+    messages.value = await openMsgs(page.messages)
     hasMore.value = page.hasMore
     const firstUnread = page.messages.find(m => m.seq > page.lastReadSeq && m.senderId !== me.value)
     unreadMarker.value = firstUnread?.seq ?? null
@@ -84,7 +86,7 @@ async function loadOlder() {
   const before = el ? el.scrollHeight - el.scrollTop : 0
   try {
     const page = await api<Page>(`${base}/messages?before=${messages.value[0]!.seq}&limit=50`)
-    messages.value = [...page.messages, ...messages.value]
+    messages.value = [...(await openMsgs(page.messages)), ...messages.value]
     hasMore.value = page.hasMore
     await nextTick()
     if (el) el.scrollTop = el.scrollHeight - before // conserve la position de lecture
@@ -105,7 +107,7 @@ async function sync() {
     while (more) {
       const page = await api<Page>(`${base}/messages?after=${lastSeq.value}&limit=200`)
       const wasAtBottom = atBottom.value
-      const added = merge(page.messages)
+      const added = merge(await openMsgs(page.messages))
       more = page.hasMore
       if (added || page.messages.length) {
         await nextTick()
@@ -122,26 +124,50 @@ async function sync() {
   }
 }
 
+const peerFps = ref<{ deviceId: string, fingerprint: string }[]>([])
+async function loadFingerprints() {
+  if (!conv.value?.e2ee) return
+  try { peerFps.value = await e2ee.peerFingerprints(convId) } catch { peerFps.value = [] }
+}
+
+// ---------------------------------------------------------------- déchiffrement
+/** Remplace le chiffré par le texte lisible ; un message qu'on ne peut pas lire sur cet appareil est signalé comme tel. */
+async function openMsgs(list: Msg[]): Promise<Msg[]> {
+  const out: Msg[] = []
+  for (const m of [...list].sort((a, b) => a.seq - b.seq)) { // dans l'ordre : c'est celui du ratchet
+    if (!m.ciphertext) { out.push(m); continue }
+    const text = await e2ee.decrypt(convId, { clientMsgId: m.clientMsgId, ciphertext: m.ciphertext })
+    out.push({ ...m, body: text ?? '', undecryptable: text === null })
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- envoi (idempotent)
 async function deliver(o: Outgoing) {
   o.status = 'sending'
   o.error = undefined
   try {
-    const res = await api<{ message: Msg }>(`${base}/messages`, { method: 'POST', body: { clientMsgId: o.clientMsgId, body: o.body } })
-    merge([res.message])
+    // Conversation chiffrée : le texte est chiffré ici, dans le navigateur ; le serveur ne reçoit que l'enveloppe.
+    if (conv.value?.e2ee && !o.envelope) o.envelope = await e2ee.encrypt(convId, o.clientMsgId, o.body)
+    const payload = o.envelope ? { clientMsgId: o.clientMsgId, ciphertext: o.envelope } : { clientMsgId: o.clientMsgId, body: o.body, attachmentIds: o.attachments.map(a => a.id) }
+    const res = await api<{ message: Msg }>(`${base}/messages`, { method: 'POST', body: payload })
+    const [shown] = await openMsgs([res.message])
+    merge([shown!])
     convs.markReadLocally(convId, res.message.seq)
-    if (conv.value) conv.value.last = { body: res.message.body, senderId: res.message.senderId, at: res.message.createdAt }
+    if (conv.value) conv.value.last = { body: shown!.body, senderId: res.message.senderId, at: res.message.createdAt, seq: res.message.seq, encrypted: false, attachment: res.message.attachments[0]?.kind ?? null }
     await nextTick()
     scrollToBottom(true)
   } catch (e) {
     const status = statusOf(e)
     o.status = 'failed'
-    o.error = status && status < 500 ? errorMessage(e) : undefined
+    // Erreur de chiffrement (pas de réseau en cause) : message explicite, pas de renvoi automatique.
+    const local = !status && (e as { code?: string }).code ? (e as Error).message : undefined
+    o.error = local ?? (status && status < 500 ? errorMessage(e) : undefined)
   }
 }
 
-function send(body: string) {
-  const o = reactive<Outgoing>({ clientMsgId: uuidv4(), body, createdAt: new Date().toISOString(), status: 'sending' })
+function send(p: { body: string, attachments: Att[] }) {
+  const o = reactive<Outgoing>({ clientMsgId: uuidv4(), body: p.body, attachments: p.attachments, createdAt: new Date().toISOString(), status: 'sending' })
   outbox.value.push(o)
   nextTick(() => scrollToBottom(true))
   deliver(o)
@@ -154,6 +180,28 @@ watch(online, (up) => {
 
 function discard(o: Outgoing) {
   outbox.value = outbox.value.filter(x => x !== o)
+}
+
+// ---------------------------------------------------------------- aperçu des pièces jointes
+const viewer = reactive<{ open: boolean, items: Att[], index: number }>({ open: false, items: [], index: 0 })
+function openAttachment(group: Att[], a: Att) {
+  const items = a.kind === 'image' ? group.filter(x => x.kind === 'image') : [a]
+  viewer.items = items
+  viewer.index = Math.max(0, items.findIndex(x => x.id === a.id))
+  viewer.open = true
+}
+
+// Glisser-déposer de fichiers sur la conversation.
+const composer = ref<{ addFiles: (f: Iterable<File>) => void } | null>(null)
+const dragging = ref(false)
+let dragDepth = 0
+const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+function onDragEnter(e: DragEvent) { if (hasFiles(e)) { dragDepth++; dragging.value = true } }
+function onDragLeave() { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) dragging.value = false }
+function onDrop(e: DragEvent) {
+  dragDepth = 0
+  dragging.value = false
+  if (e.dataTransfer?.files.length) composer.value?.addFiles(Array.from(e.dataTransfer.files))
 }
 
 // ---------------------------------------------------------------- lecture et défilement
@@ -224,7 +272,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 </script>
 
 <template>
-  <div class="zk-thread">
+  <div class="zk-thread" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop">
     <!-- En-tête -->
     <header class="zk-thread__head">
       <v-btn v-if="mobile" :icon="mdiArrowLeft" variant="text" :active="false" to="/discussions" aria-label="Retour aux discussions" class="ml-n2" />
@@ -243,15 +291,28 @@ onBeforeUnmount(() => clearTimeout(readTimer))
           <v-btn v-bind="props" :icon="mdiVideoOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" :disabled="!conv" aria-label="Démarrer un appel vidéo" @click="meetings.start({ conversationId: convId })" />
         </template>
       </v-tooltip>
-      <!-- Transparence : jamais présenté comme chiffré de bout en bout tant que ce n'est pas le cas. -->
-      <v-tooltip max-width="300" location="bottom end">
+      <!-- Transparence : l'étiquette dit exactement ce qui protège cette conversation. -->
+      <v-tooltip max-width="340" location="bottom end" @update:model-value="v => v && loadFingerprints()">
         <template #activator="{ props }">
-          <v-chip v-bind="props" size="small" variant="tonal" :prepend-icon="mdiLockOpenVariantOutline" class="zk-thread__e2ee">
+          <v-chip v-if="conv?.e2ee" v-bind="props" size="small" variant="tonal" color="success" :prepend-icon="mdiLockOutline" class="zk-thread__e2ee">
+            {{ mobile ? 'E2EE' : 'Chiffré de bout en bout' }}
+          </v-chip>
+          <v-chip v-else v-bind="props" size="small" variant="tonal" :prepend-icon="mdiLockOpenVariantOutline" class="zk-thread__e2ee">
             {{ mobile ? 'Non E2EE' : 'Non chiffré de bout en bout' }}
           </v-chip>
         </template>
-        Les messages sont protégés pendant le transport (HTTPS) et isolés par organisation, mais le serveur peut les lire.
-        Le chiffrement de bout en bout est en préparation.
+        <template v-if="conv?.e2ee">
+          Seuls vous et votre interlocuteur pouvez lire ces messages : le serveur ne voit que du chiffré.
+          Pour exclure qu'un serveur malveillant ait substitué des clés, comparez ces empreintes de vive voix.
+          <div class="mt-2 text-caption" style="word-break: break-all">
+            Vous : {{ e2ee.fingerprint.value ?? '…' }}<br>
+            <template v-for="p in peerFps" :key="p.deviceId">{{ title }} : {{ p.fingerprint }}<br></template>
+          </div>
+        </template>
+        <template v-else>
+          Les messages sont protégés pendant le transport (HTTPS) et isolés par organisation, mais le serveur peut les lire.
+          Cette conversation a été créée avant l'activation du chiffrement de bout en bout.
+        </template>
       </v-tooltip>
     </header>
 
@@ -297,7 +358,9 @@ onBeforeUnmount(() => clearTimeout(readTimer))
               </div>
               <div class="zk-msg__bubble">
                 <div v-if="isGroup && !r.mine && r.first" class="zk-msg__sender">{{ r.m.senderName }}</div>
-                <span class="zk-msg__text">{{ r.m.body }}</span>
+                <ChatMessageAttachments v-if="r.m.attachments?.length" :items="r.m.attachments" :base="base" :mine="r.mine" @open="openAttachment(r.m.attachments, $event)" />
+                <span v-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
+                <span v-else-if="r.m.body" class="zk-msg__text">{{ r.m.body }}</span>
                 <span class="zk-msg__meta">
                   <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
                   <v-icon v-if="r.mine" :icon="mdiCheck" size="13" aria-label="Envoyé" />
@@ -310,7 +373,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
         <!-- Messages en attente / en échec -->
         <div v-for="o in outbox" :key="o.clientMsgId" class="zk-msg is-mine is-first is-last" :class="{ 'is-failed': o.status === 'failed' }">
           <div class="zk-msg__bubble">
-            <span class="zk-msg__text">{{ o.body }}</span>
+            <ChatMessageAttachments v-if="o.attachments.length" :items="o.attachments" :base="base" mine @open="openAttachment(o.attachments, $event)" />
+            <span v-if="o.body" class="zk-msg__text">{{ o.body }}</span>
             <span class="zk-msg__meta">
               <template v-if="o.status === 'sending'">
                 <v-icon :icon="mdiClockOutline" size="13" aria-label="Envoi en cours" /> Envoi…
@@ -342,18 +406,34 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 
     <div v-if="syncError && online" class="zk-thread__sync" role="status">Synchronisation interrompue, nouvel essai automatique…</div>
 
-    <MessageComposer v-if="state === 'ready'" :placeholder="conv ? `Message à ${title}` : undefined" @send="send" />
+    <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="conv?.e2ee ? undefined : base" @send="send" />
+
+    <ChatAttachmentViewer v-model="viewer.open" v-model:index="viewer.index" :items="viewer.items" :base="base" />
+
+    <Transition name="fade">
+      <div v-if="dragging" class="zk-drop" aria-hidden="true"><span>Déposez vos fichiers pour les joindre</span></div>
+    </Transition>
   </div>
 </template>
 
 <style scoped lang="scss">
+.zk-drop {
+  position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
+  background: rgba(var(--v-theme-primary), 0.12); border: 2px dashed rgb(var(--v-theme-primary)); border-radius: 12px; margin: 8px;
+  span { padding: 12px 20px; border-radius: 999px; background: rgb(var(--v-theme-surface)); font-weight: 600; box-shadow: var(--zk-shadow-1); }
+}
+.fade-enter-active, .fade-leave-active { transition: opacity 120ms; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
 .zk-thread {
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: rgb(var(--v-theme-background));
+  background:
+    radial-gradient(80% 40% at 50% 0%, rgba(var(--v-theme-primary), 0.05), transparent 70%),
+    rgb(var(--v-theme-background));
 
   &__head {
     display: flex;
@@ -363,12 +443,14 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     padding: 10px 16px 10px 20px;
     border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
     background: rgb(var(--v-theme-surface));
+    box-shadow: 0 1px 0 rgba(var(--v-border-color), 0.04), var(--zk-shadow-1);
+    z-index: 2;
     @media (max-width: 959px) { padding: 8px 12px calc(8px) 8px; padding-top: max(8px, env(safe-area-inset-top)); }
   }
   &__title { min-width: 0; }
   &__name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   &__sub { font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  &__e2ee { flex: none; color: rgba(var(--v-theme-on-surface), 0.7) !important; }
+  &__e2ee { flex: none; }
 
   &__scroll {
     flex: 1;
@@ -447,8 +529,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   &__bubble {
     position: relative;
     max-width: min(76%, 620px);
-    padding: 7px 12px 6px;
-    border-radius: 18px;
+    padding: 8px 13px 6px;
+    border-radius: 20px;
     background: rgb(var(--v-theme-bubble-other));
     color: rgb(var(--v-theme-on-bubble-other));
     box-shadow: var(--zk-shadow-1);

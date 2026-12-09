@@ -16,6 +16,7 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.1.0",
     "@fontsource-variable/sora": "^5.1.0",
+    "@matrix-org/olm": "^3.2.15",
     "@mdi/js": "^7.4.47",
     "@zxcvbn-ts/core": "^4.3.0",
     "@zxcvbn-ts/language-common": "^4.2.0",

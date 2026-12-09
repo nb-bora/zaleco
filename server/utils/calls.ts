@@ -30,9 +30,13 @@ export async function closeRoom(roomId: string) {
   try { await new RoomServiceClient(http, key, secret).deleteRoom(roomId) } catch { /* salle déjà vide */ }
 }
 
-export interface CallRow { id: string, code: string, title: string | null, conversationId: string | null, createdBy: string, createdAt: string, endedAt: string | null }
+export interface CallRow {
+  id: string, code: string, title: string | null, conversationId: string | null, createdBy: string, createdAt: string, endedAt: string | null
+  scheduledAt: string | null, durationMin: number | null, description: string | null, cancelledAt: string | null
+}
 export const toCall = (r: Record<string, any>): CallRow => ({
   id: r.id, code: r.code, title: r.title, conversationId: r.conversation_id, createdBy: r.created_by, createdAt: r.created_at, endedAt: r.ended_at,
+  scheduledAt: r.scheduled_at ?? null, durationMin: r.duration_min ?? null, description: r.description ?? null, cancelledAt: r.cancelled_at ?? null,
 })
 
 /** Accès à un appel : il doit exister dans l'organisation, ne pas être terminé, et — s'il vient d'une discussion — l'utilisateur doit y participer. */
@@ -43,6 +47,34 @@ export async function loadJoinableCall(tx: Tx, callIdOrCode: string, userId: str
     : await tx`SELECT * FROM calls WHERE id = ${callIdOrCode}`
   if (!r) throw createError({ statusCode: 404, message: 'Réunion introuvable.' })
   if (r.ended_at) throw createError({ statusCode: 410, message: 'Cette réunion est terminée.', data: { code: 'CALL_ENDED' } })
+  if (r.cancelled_at) throw createError({ statusCode: 410, message: "Cette réunion a été annulée par l'organisateur.", data: { code: 'CALL_CANCELLED' } })
   if (r.conversation_id) await assertParticipant(tx, r.conversation_id, userId)
   return r
 }
+
+/** Les participants entrent jusqu'à 10 minutes avant l'heure prévue ; l'organisateur et les administrateurs, à tout moment. */
+export const EARLY_JOIN_MS = 10 * 60_000
+export function startsInMs(call: Record<string, any>) {
+  return call.scheduled_at ? new Date(call.scheduled_at).getTime() - Date.now() : 0
+}
+export function assertStarted(call: Record<string, any>, isHost: boolean) {
+  const wait = startsInMs(call) - EARLY_JOIN_MS
+  if (!isHost && wait > 0)
+    throw createError({ statusCode: 425, message: "La réunion n'a pas encore commencé.", data: { code: 'NOT_STARTED', scheduledAt: call.scheduled_at } })
+}
+
+/** Organisateur, ou propriétaire / administrateur de l'organisation. */
+export const isCallHost = (call: Record<string, any>, userId: string, role: string) => call.created_by === userId || role === 'owner' || role === 'admin'
+
+/** Qui peut voir (et lire) les enregistrements : organisateur, administrateurs, invités, participants de la discussion liée. */
+export async function canViewCall(tx: Tx, call: Record<string, any>, userId: string, role: string) {
+  if (isCallHost(call, userId, role)) return true
+  const [r] = await tx`
+    SELECT 1 WHERE EXISTS (SELECT 1 FROM call_invitees WHERE call_id = ${call.id} AND user_id = ${userId})
+       OR (${call.conversation_id}::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM conversation_members WHERE conversation_id = ${call.conversation_id} AND user_id = ${userId}))`
+  return !!r
+}
+
+export const MAX_RECORDING_BYTES = 1024 * 1024 * 1024 // 1 Go par enregistrement (≈ 2 h en 720p)
+export const MAX_CHUNK_BYTES = 8 * 1024 * 1024
+export const RECORDING_STALE = "interval '2 minutes'"

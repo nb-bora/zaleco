@@ -27,9 +27,12 @@ export default defineEventHandler(async (event) => {
   const result = await withOrg(orgId, async (tx) => {
     if (body.kind === 'direct') {
       const dmKey = [...memberIds].sort().join(':')
+      // Chiffrée de bout en bout si les deux personnes ont déjà un appareil de chiffrement ; sinon en clair (et affichée comme telle).
+      const withDevice = await tx`SELECT DISTINCT user_id FROM e2ee_devices WHERE user_id IN ${tx(memberIds)} AND revoked_at IS NULL`
+      const e2ee = withDevice.length === 2
       const [c] = await tx`
-        INSERT INTO conversations (org_id, kind, dm_key, created_by)
-        VALUES (${orgId}, 'direct', ${dmKey}, ${user.id})
+        INSERT INTO conversations (org_id, kind, dm_key, created_by, e2ee)
+        VALUES (${orgId}, 'direct', ${dmKey}, ${user.id}, ${e2ee})
         ON CONFLICT (org_id, dm_key) WHERE dm_key IS NOT NULL DO NOTHING
         RETURNING id`
       if (!c) {

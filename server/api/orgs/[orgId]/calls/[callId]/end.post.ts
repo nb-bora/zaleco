@@ -9,10 +9,14 @@ export default defineEventHandler(async (event) => {
     if (c.created_by !== user.id && role === 'member') throw createError({ statusCode: 403, message: 'Seul l\'organisateur peut terminer la réunion.' })
     if (!c.ended_at) {
       await tx`UPDATE calls SET ended_at = now() WHERE id = ${callId}`
+      // Un enregistrement encore ouvert est clos avec la réunion (les morceaux reçus restent lisibles).
+      await tx`UPDATE call_recordings SET status = CASE WHEN chunk_count > 0 THEN 'ready' ELSE 'failed' END, stopped_at = now() WHERE call_id = ${callId} AND status = 'recording'`
       await audit(tx, { orgId, actorId: user.id, action: 'call.ended', target: callId })
     }
     return true
   })
   await closeRoom(callId)
+  // Les salles de groupe se ferment avec la réunion principale.
+  await withOrg(orgId, tx => closeBreakoutRooms(tx, callId)).catch(() => {})
   return { ok: ended }
 })

@@ -14,7 +14,7 @@ Interface (Vue 3 + Vuetify) et API Node (Nitro, dossier `server/`) dans **un seu
 | Envoi idempotent (`clientMsgId`) et ordre garanti (`seq` contigus) | ✅ testé (40 envois concurrents) |
 | Isolation par organisation : RLS PostgreSQL forcée | ✅ testé (HTTP + base) |
 | Thèmes clair / sombre, mobile et bureau | ✅ vérifié par captures |
-| Chiffrement de bout en bout | ❌ **non intégré** — l'interface l'indique explicitement |
+| Chiffrement de bout en bout | ⚠️ **partiel** — discussions directes (texte) créées entre deux personnes équipées ; groupes, pièces jointes et anciennes conversations restent lisibles par le serveur, et l'interface l'indique par conversation |
 | Temps réel (WebSocket), appels, fichiers, notifications, e-mails | ❌ pas encore |
 
 Le « temps réel » est un **sondage toutes les 2,5 s** par curseur (`after=<seq>`) : les fonctions Vercel ne gardent pas de WebSocket ouvert.

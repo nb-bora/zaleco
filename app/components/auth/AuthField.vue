@@ -32,6 +32,16 @@ defineExpose({ focus: () => field.value?.focus() })
 
 <style scoped lang="scss">
 .zk-field {
+  /* Icône de début de champ : discrète au repos, couleur principale au focus, rouge en erreur. */
+  :deep(.v-field__prepend-inner > .v-icon) {
+    margin-inline-end: 2px;
+    color: rgba(var(--v-theme-on-surface), 0.5);
+    opacity: 1;
+    transition: color 140ms var(--zk-ease);
+  }
+  :deep(.v-field--focused .v-field__prepend-inner > .v-icon) { color: rgb(var(--v-theme-primary)); }
+  &--error :deep(.v-field__prepend-inner > .v-icon) { color: rgb(var(--v-theme-error)); }
+
   &__top {
     display: flex;
     align-items: baseline;
