@@ -10,6 +10,8 @@ export default defineEventHandler(async (event) => {
     const call = await loadJoinableCall(tx, callId, user.id)
     const host = isCallHost(call, user.id, role)
     assertStarted(call, host)
+    // Une personne retirée ou en attente de la salle principale n'entre pas non plus dans une salle de groupe.
+    if (await admitToRoom(tx, call, user.id, host) !== 'admitted') throw createError({ statusCode: 403, message: "Vous devez d'abord être admis(e) dans la réunion principale.", data: { code: 'NOT_ADMITTED' } })
     await settleBreakouts(tx, callId)
     const [c] = await tx`SELECT breakouts_status, breakouts_self_select FROM calls WHERE id = ${callId}`
     if (c!.breakouts_status !== 'open') throw createError({ statusCode: 409, message: "Les salles de groupe ne sont pas ouvertes.", data: { code: 'BREAKOUTS_CLOSED' } })
@@ -25,7 +27,7 @@ export default defineEventHandler(async (event) => {
   })
   return {
     url: publicUrl,
-    token: await roomToken(breakoutRoomId(callId, bid), user, out.host),
+    token: await roomToken(breakoutRoomId(callId, bid), user, out.host, policyOf(out.call)),
     call: toCall(out.call),
     me: { id: user.id, name: user.displayName, host: out.host },
     breakout: out.breakout,
