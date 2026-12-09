@@ -2,7 +2,7 @@
 import {
   mdiChatOutline, mdiChat, mdiCogOutline, mdiCog, mdiHomeOutline, mdiHome,
   mdiWeatherNight, mdiWhiteBalanceSunny, mdiLogout, mdiCheck, mdiUnfoldMoreHorizontal,
-  mdiWifiOff, mdiPlus, mdiAccountGroupOutline, mdiShieldLockOutline, mdiCheckDecagram,
+  mdiWifiOff, mdiPlus, mdiAccountGroupOutline, mdiShieldLockOutline, mdiCheckDecagram, mdiVideoOutline, mdiVideo,
 } from '@mdi/js'
 import { useDisplay, useTheme } from 'vuetify'
 
@@ -17,6 +17,7 @@ const route = useRoute()
 const nav = computed(() => [
   { to: '/', label: 'Accueil', icon: mdiHomeOutline, active: mdiHome, exact: true, badge: 0 },
   { to: '/discussions', label: 'Discussions', icon: mdiChatOutline, active: mdiChat, exact: false, badge: convs.totalUnread.value },
+  { to: '/reunions', label: 'Réunions', icon: mdiVideoOutline, active: mdiVideo, exact: false, badge: 0 },
   { to: '/parametres', label: 'Paramètres', icon: mdiCogOutline, active: mdiCog, exact: false, badge: 0 },
 ])
 const isActive = (item: { to: string, exact: boolean }) => (item.exact ? route.path === item.to : route.path.startsWith(item.to))
