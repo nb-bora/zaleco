@@ -43,14 +43,9 @@ export interface IcsEvent {
   now?: Date
 }
 
-export function buildIcs(e: IcsEvent) {
-  const method = e.method ?? 'REQUEST'
+/** Lignes d'un VEVENT. `alarm` : rappel 10 minutes avant (invitations seulement). */
+function veventLines(e: IcsEvent, method: 'REQUEST' | 'CANCEL' | 'PUBLISH', alarm: boolean) {
   const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//ZALEKO//Reunions//FR',
-    'CALSCALE:GREGORIAN',
-    `METHOD:${method}`,
     'BEGIN:VEVENT',
     `UID:${e.uid}@zaleko`,
     `DTSTAMP:${icsDate(e.now ?? new Date())}`,
@@ -65,9 +60,25 @@ export function buildIcs(e: IcsEvent) {
     `ORGANIZER;CN=${icsEscape(e.organizer.name).replace(/"/g, '')}:mailto:${e.organizer.email}`,
     ...e.attendees.map(a => `ATTENDEE;CN=${icsEscape(a.name).replace(/"/g, '')};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:${a.email}`),
   ]
-  if (method === 'REQUEST') lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER:-PT10M', 'END:VALARM')
-  lines.push('END:VEVENT', 'END:VCALENDAR')
-  return lines.map(icsFold).join('\r\n') + '\r\n'
+  if (alarm) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER:-PT10M', 'END:VALARM')
+  lines.push('END:VEVENT')
+  return lines
+}
+
+function calendarText(method: string, events: string[][], name?: string) {
+  const head = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ZALEKO//Reunions//FR', 'CALSCALE:GREGORIAN', `METHOD:${method}`]
+  if (name) head.push(`X-WR-CALNAME:${icsEscape(name)}`)
+  return [...head, ...events.flat(), 'END:VCALENDAR'].map(icsFold).join('\r\n') + '\r\n'
+}
+
+export function buildIcs(e: IcsEvent) {
+  const method = e.method ?? 'REQUEST'
+  return calendarText(method, [veventLines(e, method, method === 'REQUEST')])
+}
+
+/** Agenda d'abonnement (lien ICS) : plusieurs réunions, sans invités ni rappel (les agendas abonnés ne notifient pas). */
+export function buildFeedIcs(events: IcsEvent[], name: string) {
+  return calendarText('PUBLISH', events.map(e => veventLines({ ...e, attendees: [] }, 'PUBLISH', false)), name)
 }
 
 /** Heure locale « AAAAMMJJTHHMMSS » dans le fuseau tz (forme utilisée avec TZID=). */
