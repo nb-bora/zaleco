@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
-  mdiArrowDown, mdiLockOpenVariantOutline, mdiChatOutline, mdiMessageAlertOutline,
+  mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiChatOutline, mdiMessageAlertOutline,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 
@@ -22,6 +22,7 @@ const base = `/api/orgs/${orgId}/conversations/${convId}`
 const conv = computed(() => convs.list.value.find(c => c.id === convId) ?? null)
 const title = computed(() => (conv.value ? convs.titleOf(conv.value) : ''))
 const me = computed(() => session.user.value?.id)
+const meetings = useMeetings()
 
 useHead({ title: computed(() => `${title.value || 'Discussion'} · ZALEKO`) })
 
@@ -237,6 +238,11 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       </template>
       <v-skeleton-loader v-else type="list-item-avatar" class="flex-1-1 bg-transparent" />
       <v-spacer />
+      <v-tooltip text="Démarrer un appel vidéo" location="bottom">
+        <template #activator="{ props }">
+          <v-btn v-bind="props" :icon="mdiVideoOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" :disabled="!conv" aria-label="Démarrer un appel vidéo" @click="meetings.start({ conversationId: convId })" />
+        </template>
+      </v-tooltip>
       <!-- Transparence : jamais présenté comme chiffré de bout en bout tant que ce n'est pas le cas. -->
       <v-tooltip max-width="300" location="bottom end">
         <template #activator="{ props }">
