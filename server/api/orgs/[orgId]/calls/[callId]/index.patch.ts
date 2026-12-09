@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { loadSeries, mailSeries, seriesOccurrences, seriesPeople } from '../../../../../utils/series'
 
 const Body = z.object({
   title: z.string().trim().min(1).max(80).optional(),
@@ -10,6 +11,7 @@ const Body = z.object({
 
 // Modifie une réunion planifiée (organisateur ou administrateur) : les invités reçoivent la mise à jour avec un agenda à jour,
 // les personnes retirées reçoivent une annulation, les nouvelles une invitation.
+// Occurrence d'une série : seule cette date change (elle se détache de la série) ; les invités se gèrent au niveau de la série.
 export default defineEventHandler(async (event) => {
   const orgId = uuidParam(event, 'orgId')
   const callId = uuidParam(event, 'callId')
@@ -22,15 +24,33 @@ export default defineEventHandler(async (event) => {
     if (!isCallHost(c, user.id, role)) throw createError({ statusCode: 403, message: "Seul l'organisateur peut modifier la réunion." })
     if (!c.scheduled_at) throw createError({ statusCode: 400, message: 'Seules les réunions planifiées sont modifiables.' })
     if (c.ended_at || c.cancelled_at) throw createError({ statusCode: 409, message: 'Cette réunion est terminée ou annulée.' })
+    if (c.series_id && body.inviteeIds) {
+      throw createError({ statusCode: 400, message: 'Les invités d\'une réunion récurrente se modifient pour toute la série.', data: { field: 'inviteeIds' } })
+    }
 
     const when = body.scheduledAt ? new Date(body.scheduledAt) : null
     if (when && when.getTime() < Date.now() - 5 * 60_000) throw createError({ statusCode: 400, message: 'La date de la réunion est déjà passée.', data: { field: 'scheduledAt' } })
     const moved = !!when && when.getTime() !== new Date(c.scheduled_at).getTime()
+    const changedFields = (body.title !== undefined && body.title !== c.title) || body.durationMin !== undefined || body.description !== undefined
+    // Une occurrence de série modifiée (date, titre, durée, description) se détache : l'agenda la présente à part.
+    const detached = !!c.series_id && (c.series_detached || moved || changedFields)
     const [u] = await tx`
       UPDATE calls SET title = ${body.title ?? c.title}, description = ${body.description === undefined ? c.description : (body.description || null)},
              scheduled_at = ${when ?? c.scheduled_at}, duration_min = ${body.durationMin ?? c.duration_min},
-             reminder_sent_at = ${moved ? null : c.reminder_sent_at}
+             reminder_sent_at = ${moved ? null : c.reminder_sent_at}, series_detached = ${detached}
        WHERE id = ${callId} RETURNING *`
+
+    const changed = moved || changedFields
+    const organizer = await personById(tx, c.created_by)
+
+    if (c.series_id) {
+      await audit(tx, { orgId, actorId: user.id, action: 'call.occurrence_updated', target: callId, meta: { series: c.series_id } })
+      const series = await loadSeries(tx, c.series_id)
+      return {
+        kind: 'series' as const, changed, series: series!, rows: await seriesOccurrences(tx, c.series_id), organizer,
+        who: await seriesPeople(tx, orgId, c.series_id), occurrence: u,
+      }
+    }
 
     const before = new Set((await tx`SELECT user_id FROM call_invitees WHERE call_id = ${callId}`).map(r => r.user_id as string))
     let added: Person[] = []
@@ -43,12 +63,14 @@ export default defineEventHandler(async (event) => {
       if (removed.length) await tx`DELETE FROM call_invitees WHERE call_id = ${callId} AND user_id = ANY(${removed.map(p => p.id)}::uuid[])`
     }
     const stay = await orgPeople(tx, orgId, [...before].filter(id => !removed.some(r => r.id === id)))
-    const changed = moved || (body.title !== undefined && body.title !== c.title) || body.durationMin !== undefined || body.description !== undefined
-    const organizer = await personById(tx, c.created_by)
     await audit(tx, { orgId, actorId: user.id, action: 'call.updated', target: callId })
-    return { call: u as unknown as MeetingRow, organizer, added, removed, stay, changed, row: u }
+    return { kind: 'single' as const, call: u as unknown as MeetingRow, organizer, added, removed, stay, changed, row: u }
   })
 
+  if (out.kind === 'series') {
+    if (out.changed) mailSeries(event, out.series, out.rows, out.organizer, out.who, 'update', out.occurrence as any)
+    return toCall(out.occurrence)
+  }
   if (out.changed) mailInvitees(event, out.call, out.organizer, out.stay, 'update')
   mailInvitees(event, out.call, out.organizer, out.added, 'new')
   mailInvitees(event, out.call, out.organizer, out.removed, 'cancel')
