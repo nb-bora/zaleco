@@ -11,7 +11,7 @@ export function frenchDate(d = new Date(), tz = DEFAULT_TIMEZONE) {
 }
 
 /** Réunion telle que l'e-mail la présente. `timeZone` est celui de la personne destinataire. */
-export interface PlannedMeeting { title: string | null, start: Date, durationMin: number, description: string | null, code: string, url: string, timeZone: string }
+export interface PlannedMeeting { title: string | null, start: Date, durationMin: number, description: string | null, code: string, url: string, timeZone: string, recurrence?: string | null }
 const shortWhen = (d: Date, tz: string) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz }).format(d)
 const shortTime = (d: Date, tz: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(d)
 
@@ -230,11 +230,27 @@ export const mails = {
       blocks: [
         hello(name),
         p(upd ? h`<strong>${byName}</strong> a modifié cette réunion. Le nouvel horaire est ci-dessous ; votre agenda sera mis à jour si vous acceptez l'invitation jointe.` : h`<strong>${byName}</strong> vous invite à une réunion vidéo sur ZALEKO.`),
-        details([['Réunion', label], ['Quand', frenchDate(m.start, m.timeZone)], ['Durée', `${m.durationMin} min`], ['Organisée par', byName], ...(m.description ? [['Ordre du jour', m.description] as [string, string]] : [])]),
+        details([['Réunion', label], ['Quand', frenchDate(m.start, m.timeZone)], ...(m.recurrence ? [['Récurrence', m.recurrence] as [string, string]] : []), ['Durée', `${m.durationMin} min`], ['Organisée par', byName], ...(m.description ? [['Ordre du jour', m.description] as [string, string]] : [])]),
         button('Voir la réunion', m.url),
         small(`Le lien est actif 10 minutes avant le début. Code de la réunion : ${m.code}. Le fichier joint l'ajoute à votre agenda.`),
       ],
       reason: 'Vous recevez cet e-mail car un membre de votre organisation vous a invité(e) à une réunion.',
+    })
+  },
+
+  /** Annulation de toute une série récurrente (l'agenda retire la série entière). */
+  meetingSeriesCancelled(name: string, byName: string, m: PlannedMeeting) {
+    const label = m.title ?? 'Réunion ZALEKO'
+    return compose(`Série annulée : ${label}`, {
+      preheader: `${byName} a annulé toute la série « ${label} ».`,
+      category: CATEGORIES.meeting,
+      title: 'Une série de réunions est annulée',
+      blocks: [
+        hello(name),
+        p(h`<strong>${byName}</strong> a annulé toute la série « ${label} » (${m.recurrence ?? 'réunion récurrente'}).`),
+        small('Toutes ses occurrences disparaissent de votre agenda.'),
+      ],
+      reason: 'Vous recevez cet e-mail car vous étiez invité(e) à cette série de réunions.',
     })
   },
 

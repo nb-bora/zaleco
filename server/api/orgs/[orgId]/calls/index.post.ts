@@ -1,8 +1,18 @@
 import { z } from 'zod'
+import { MAX_OCCURRENCES } from '../../../../../shared/utils/recurrence.ts'
+import { MAX_AHEAD_MS, insertSeries, planSeries, mailSeries } from '../../../../utils/series'
 
-const MAX_AHEAD_MS = 366 * 86_400_000
+// Règle de répétition : une fin obligatoire, soit une date, soit un nombre de réunions.
+const Recurrence = z.object({
+  freq: z.enum(['daily', 'weekly', 'monthly']),
+  interval: z.number().int().min(1).max(12).default(1),
+  weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  count: z.number().int().min(2).max(MAX_OCCURRENCES).optional(),
+}).refine(r => (r.until === undefined) !== (r.count === undefined), { message: 'Choisissez une fin : une date ou un nombre de réunions.' })
 
 const Body = z.object({
+  recurrence: Recurrence.optional(),
   title: z.string().trim().min(1).max(80).optional(),
   conversationId: z.string().uuid().optional(),
   // Planification : si scheduledAt est présent, la réunion est planifiée (sinon instantanée).
@@ -24,8 +34,31 @@ export default defineEventHandler(async (event) => {
     if (scheduled.getTime() < Date.now() - 5 * 60_000) throw createError({ statusCode: 400, message: 'La date de la réunion est déjà passée.', data: { field: 'scheduledAt' } })
     if (scheduled.getTime() > Date.now() + MAX_AHEAD_MS) throw createError({ statusCode: 400, message: 'Planifiez au plus un an à l\'avance.', data: { field: 'scheduledAt' } })
     if (!body.title) throw createError({ statusCode: 400, message: 'Donnez un titre à la réunion planifiée.', data: { field: 'title' } })
-  } else if (body.inviteeIds?.length || body.description || body.durationMin) {
-    throw createError({ statusCode: 400, message: 'Invités, durée et description ne concernent que les réunions planifiées.' })
+  } else if (body.inviteeIds?.length || body.description || body.durationMin || body.recurrence) {
+    throw createError({ statusCode: 400, message: 'Invités, durée, description et récurrence ne concernent que les réunions planifiées.' })
+  }
+  if (body.recurrence && !scheduled) throw createError({ statusCode: 400, message: 'La récurrence exige une date de début.', data: { field: 'scheduledAt' } })
+  const tz = user.timezone
+  const plan = body.recurrence && scheduled ? planSeries(body.recurrence, scheduled, tz) : null
+  if (body.recurrence && (!plan || !plan.instants.length)) throw createError({ statusCode: 400, message: 'Aucune réunion ne tombe dans cette période.', data: { field: 'recurrence' } })
+
+  if (plan) {
+    const made = await withOrg(orgId, async (tx) => {
+      if (body.conversationId) await assertParticipant(tx, body.conversationId, user.id)
+      const ids = [...new Set((body.inviteeIds ?? []).map(s => s.toLowerCase()))].filter(id => id !== user.id)
+      const out = await insertSeries(tx, {
+        orgId, userId: user.id, plan, tz, title: body.title ?? null, description: body.description || null,
+        durationMin: body.durationMin ?? DEFAULT_DURATION_MIN, conversationId: body.conversationId ?? null, inviteeIds: ids,
+        code: meetingCode,
+      })
+      await audit(tx, { orgId, actorId: user.id, action: 'call.series_created', target: out.series.id, meta: { occurrences: out.calls.length, invitees: out.invited.length } })
+      return out
+    })
+    setResponseStatus(event, 201)
+    const organizer = await personById(useDb() as any, user.id)
+    mailSeries(event, made.series, made.calls, organizer, made.invited, 'new')
+    const first = [...made.calls].sort((a, b) => new Date(a.original_start).getTime() - new Date(b.original_start).getTime())[0]
+    return { ...toCall(first), existing: false, invited: made.invited.length, seriesId: made.series.id, occurrences: made.calls.length }
   }
 
   const result = await withOrg(orgId, async (tx) => {

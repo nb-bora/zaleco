@@ -73,10 +73,12 @@ export async function closeRoom(roomId: string) {
 export interface CallRow {
   id: string, code: string, title: string | null, conversationId: string | null, createdBy: string, createdAt: string, endedAt: string | null
   scheduledAt: string | null, durationMin: number | null, description: string | null, cancelledAt: string | null
+  seriesId: string | null, detached: boolean
 }
 export const toCall = (r: Record<string, any>): CallRow => ({
   id: r.id, code: r.code, title: r.title, conversationId: r.conversation_id, createdBy: r.created_by, createdAt: r.created_at, endedAt: r.ended_at,
   scheduledAt: r.scheduled_at ?? null, durationMin: r.duration_min ?? null, description: r.description ?? null, cancelledAt: r.cancelled_at ?? null,
+  seriesId: r.series_id ?? null, detached: !!r.series_detached,
 })
 
 /** Accès à un appel : il doit exister dans l'organisation, ne pas être terminé, et — s'il vient d'une discussion — l'utilisateur doit y participer. */
