@@ -1,5 +1,6 @@
 // Invitation iCalendar (RFC 5545) : s'ouvre dans Google Agenda, Outlook, Apple Calendrier…
-// Fonctions pures (aucune dépendance Nuxt), testées dans tests/meetings-unit.test.mjs.
+// Fonctions pures (aucune dépendance Nuxt), testées dans tests/meetings-unit.test.mjs et tests/series-unit.test.mjs.
+import { zonedParts } from '../../shared/utils/timezone.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -66,5 +67,96 @@ export function buildIcs(e: IcsEvent) {
   ]
   if (method === 'REQUEST') lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER:-PT10M', 'END:VALARM')
   lines.push('END:VEVENT', 'END:VCALENDAR')
+  return lines.map(icsFold).join('\r\n') + '\r\n'
+}
+
+/** Heure locale « AAAAMMJJTHHMMSS » dans le fuseau tz (forme utilisée avec TZID=). */
+export function icsLocal(d: Date, tz: string) {
+  const p = zonedParts(d, tz)
+  return `${p.date.replace(/-/g, '')}T${p.time.replace(':', '')}00`
+}
+
+export interface SeriesIcsEvent {
+  /** Identifiant de la série : toutes les occurrences partagent le même UID, donc un seul événement dans l'agenda. */
+  uid: string
+  timeZone: string
+  /** Règle RRULE sans le préfixe, ex. « FREQ=WEEKLY;BYDAY=MO,FR ». */
+  rrule: string
+  /** Première occurrence (DTSTART). */
+  start: Date
+  durationMin: number
+  title: string
+  description?: string | null
+  url: string
+  organizer: { name: string, email: string }
+  attendees: { name: string, email: string }[]
+  method?: 'REQUEST' | 'CANCEL'
+  sequence?: number
+  now?: Date
+  /** Occurrences annulées : date prévue de chacune (EXDATE). */
+  cancelled: Date[]
+  /** Occurrences déplacées ou modifiées : prévue (RECURRENCE-ID), nouveau début, durée, titre. */
+  overrides: { originalStart: Date, start: Date, durationMin: number, title: string }[]
+}
+
+/**
+ * Invitation à une série : un événement maître (règle, annulations) et un événement de substitution par occurrence déplacée.
+ * Les heures sont données en heure locale avec TZID : elles restent à l'heure murale quand l'heure d'été change.
+ */
+export function buildSeriesIcs(e: SeriesIcsEvent) {
+  const method = e.method ?? 'REQUEST'
+  const cancelled = method === 'CANCEL'
+  const stamp = icsDate(e.now ?? new Date())
+  const sequence = e.sequence ?? 0
+  const tz = e.timeZone
+  const attendees = e.attendees.map(a => `ATTENDEE;CN=${icsEscape(a.name).replace(/"/g, '')};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:${a.email}`)
+  const organizer = `ORGANIZER;CN=${icsEscape(e.organizer.name).replace(/"/g, '')}:mailto:${e.organizer.email}`
+  const end = (start: Date, min: number) => new Date(start.getTime() + min * 60_000)
+
+  const master = [
+    'BEGIN:VEVENT',
+    `UID:${e.uid}@zaleko`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART;TZID=${tz}:${icsLocal(e.start, tz)}`,
+    `DTEND;TZID=${tz}:${icsLocal(end(e.start, e.durationMin), tz)}`,
+    ...(cancelled ? [] : [`RRULE:${e.rrule}`]),
+    ...e.cancelled.map(d => `EXDATE;TZID=${tz}:${icsLocal(d, tz)}`),
+    `SEQUENCE:${sequence}`,
+    `SUMMARY:${icsEscape(e.title)}`,
+    `DESCRIPTION:${icsEscape([e.description, `Rejoindre : ${e.url}`].filter(Boolean).join('\n\n'))}`,
+    `LOCATION:${icsEscape(e.url)}`,
+    `URL:${e.url}`,
+    `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
+    organizer,
+    ...attendees,
+    ...(cancelled ? [] : ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Rappel', 'TRIGGER:-PT10M', 'END:VALARM']),
+    'END:VEVENT',
+  ]
+  const overrides = cancelled ? [] : e.overrides.flatMap(o => [
+    'BEGIN:VEVENT',
+    `UID:${e.uid}@zaleko`,
+    `DTSTAMP:${stamp}`,
+    `RECURRENCE-ID;TZID=${tz}:${icsLocal(o.originalStart, tz)}`,
+    `DTSTART;TZID=${tz}:${icsLocal(o.start, tz)}`,
+    `DTEND;TZID=${tz}:${icsLocal(end(o.start, o.durationMin), tz)}`,
+    `SEQUENCE:${sequence}`,
+    `SUMMARY:${icsEscape(o.title)}`,
+    `LOCATION:${icsEscape(e.url)}`,
+    `URL:${e.url}`,
+    `STATUS:CONFIRMED`,
+    organizer,
+    ...attendees,
+    'END:VEVENT',
+  ])
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//ZALEKO//Reunions//FR',
+    'CALSCALE:GREGORIAN',
+    `METHOD:${method}`,
+    ...master,
+    ...overrides,
+    'END:VCALENDAR',
+  ]
   return lines.map(icsFold).join('\r\n') + '\r\n'
 }
