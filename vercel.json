@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nuxt",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "crons": [
+    { "path": "/api/cron/meeting-reminders", "schedule": "* * * * *" }
+  ]
+}
