@@ -3,9 +3,9 @@ import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
-  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock,
+  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock, mdiMapMarkerOutline,
 } from '@mdi/js'
-import { AUTO_ADD_LABEL, BUFFER_LABEL, DURATION_CHOICES, SHARE_LABEL, type AgendaShare, type AutoAdd, type BufferMode } from '../../shared/utils/calendar-settings'
+import { AUTO_ADD_LABEL, BUFFER_LABEL, DURATION_CHOICES, SHARE_LABEL, type AgendaShare, type AutoAdd, type BufferMode, type StatusKind, type WlBanner, type WorkKind, STATUS_LABEL, WL_BANNER_LABEL, WORK_KIND_LABEL } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
 
 useHead({ title: 'Paramètres · ZALEKO' })
@@ -274,7 +274,7 @@ async function resendInvite(id: string) {
 
 // ---------------------------------------------------------------- agenda : préférences personnelles et réglages de l'organisation
 interface Prefs { margin: BufferMode, autoAdd: AutoAdd, shareLevel: AgendaShare, timeInsights: boolean, own: { margin: BufferMode | null, autoAdd: AutoAdd | null, shareLevel: AgendaShare | null, timeInsights: boolean | null } }
-interface OrgCal { defaultDurationMin: number, margin: BufferMode, autoAddDefault: AutoAdd, autoAddLocked: boolean, timeInsights: boolean, shareDefault: AgendaShare, archiveEmail: string | null, releaseUnused: boolean, autoreplace: boolean, me: Prefs }
+interface OrgCal { defaultDurationMin: number, margin: BufferMode, autoAddDefault: AutoAdd, autoAddLocked: boolean, timeInsights: boolean, shareDefault: AgendaShare, archiveEmail: string | null, releaseUnused: boolean, autoreplace: boolean, workingLocation: boolean, wlBanner: WlBanner, wlRepeatDays: number, wlBannerText: string | null, me: Prefs }
 const cal = ref<OrgCal | null>(null)
 const calBusy = ref(false)
 const archiveDraft = ref('')
@@ -286,6 +286,7 @@ async function loadCal() {
   try {
     cal.value = await api<OrgCal>(`/api/orgs/${orgId}/calendar-settings`)
     archiveDraft.value = cal.value.archiveEmail ?? ''
+    bannerDraft.value = cal.value.wlBannerText ?? ''
   } catch (e) { notify(errorMessage(e), 'error') }
 }
 async function savePref(patch: Record<string, unknown>) {
@@ -300,7 +301,59 @@ async function saveOrgCal(patch: Record<string, unknown>) {
   calBusy.value = true
   try { await api(`/api/orgs/${orgId}/calendar-settings`, { method: 'PUT', body: patch }); await loadCal(); notify('Réglage enregistré') } catch (e) { notify(errorMessage(e), 'error'); await loadCal() } finally { calBusy.value = false }
 }
-watch(tab, (t) => { if (t === 'agenda') loadCal() }, { immediate: true })
+
+// Lieu de travail (7 prochains jours) et statuts programmés.
+interface WlDay { day: string, kind: WorkKind | null, buildingId: string | null }
+const wlRows = ref<WlDay[]>([])
+const wlBuildings = ref<{ id: string, code: string, name: string | null }[]>([])
+const bannerDraft = ref('')
+const NONE = '__none__'
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+async function loadWl() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId || !cal.value?.workingLocation) { wlRows.value = []; return }
+  const days = Array.from({ length: 7 }, (_, i) => localDay(new Date(Date.now() + i * 86_400_000)))
+  try {
+    const [r, b] = await Promise.all([
+      api<{ days: { day: string, kind: WorkKind, buildingId: string | null }[] }>(`/api/orgs/${orgId}/working-locations?from=${days[0]}&to=${days[6]}`),
+      api<{ id: string, code: string, name: string | null }[]>(`/api/orgs/${orgId}/buildings`),
+    ])
+    wlBuildings.value = b
+    wlRows.value = days.map((day) => { const x = r.days.find(d => d.day === day); return { day, kind: x?.kind ?? null, buildingId: x?.buildingId ?? null } })
+  } catch (e) { notify(errorMessage(e), 'error') }
+}
+async function setWl(day: string, kind: WorkKind | null, buildingId: string | null) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  try { await api(`/api/orgs/${orgId}/working-locations`, { method: 'PUT', body: { days: [day], kind, buildingId: kind === 'office' ? buildingId : null } }); await loadWl() } catch (e) { notify(errorMessage(e), 'error'); await loadWl() }
+}
+interface StatusBlock { id: string, kind: StatusKind, startsAt: string, endsAt: string, message: string | null }
+const blocks = ref<StatusBlock[]>([])
+const blockDraft = reactive({ kind: 'ooo' as StatusKind, start: '', end: '', message: '' })
+const blockBusy = ref(false)
+const fmtBlock = (iso: string) => new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+async function loadBlocks() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  try { blocks.value = await api<StatusBlock[]>(`/api/orgs/${orgId}/status-blocks`) } catch (e) { notify(errorMessage(e), 'error') }
+}
+async function addBlock() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  blockBusy.value = true
+  try {
+    await api(`/api/orgs/${orgId}/status-blocks`, { method: 'POST', body: { kind: blockDraft.kind, startsAt: new Date(blockDraft.start).toISOString(), endsAt: new Date(blockDraft.end).toISOString(), message: blockDraft.message.trim() || null } })
+    blockDraft.start = ''; blockDraft.end = ''; blockDraft.message = ''
+    await loadBlocks(); notify('Statut programmé')
+  } catch (e) { notify(errorMessage(e), 'error') } finally { blockBusy.value = false }
+}
+async function removeBlock(id: string) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  try { await api(`/api/orgs/${orgId}/status-blocks/${id}`, { method: 'DELETE' }); await loadBlocks() } catch (e) { notify(errorMessage(e), 'error') }
+}
+watch(tab, async (t) => { if (t === 'agenda') { await loadCal(); await Promise.all([loadWl(), loadBlocks()]) } }, { immediate: true })
 
 // Agenda en lecture seule : le lien complet n'est affiché qu'au moment où il est créé ou renouvelé.
 const feedActive = ref(false)
@@ -402,6 +455,46 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               <v-switch :model-value="cal.me.timeInsights" :disabled="calBusy || !cal.timeInsights" color="primary" density="compact" hide-details label="Afficher mon temps passé en réunion" :messages="cal.timeInsights ? undefined : 'Désactivé par votre organisation.'" @update:model-value="v => savePref({ timeInsights: !!v })" />
             </div>
 
+            <div v-if="cal.workingLocation" class="zk-card zk-card__body mb-4" data-test="my-working-location">
+              <div class="zk-head">
+                <span class="zk-head__icon"><v-icon :icon="mdiMapMarkerOutline" size="20" /></span>
+                <div>
+                  <h2 class="zk-head__title">Où je travaille</h2>
+                  <p class="zk-muted text-body-2 mb-0">Vos 7 prochains jours. Les salles du bâtiment où vous êtes sont suggérées aux organisateurs de réunions.</p>
+                </div>
+              </div>
+              <div v-for="r in wlRows" :key="r.day" class="d-flex flex-wrap ga-3 align-center mb-2" data-test="wl-row">
+                <span class="text-body-2" style="min-width: 150px; text-transform: capitalize">{{ dayLabel(r.day) }}</span>
+                <v-select :model-value="r.kind ?? NONE" :items="[{ value: NONE, title: 'Non renseigné' }, ...optionList(WORK_KIND_LABEL)]" density="compact" hide-details style="max-width: 200px" aria-label="Lieu de travail" @update:model-value="v => setWl(r.day, v === NONE ? null : v, r.buildingId)" />
+                <v-select v-if="r.kind === 'office'" :model-value="r.buildingId ?? NONE" :items="[{ value: NONE, title: 'Bâtiment non précisé' }, ...wlBuildings.map(b => ({ value: b.id, title: b.name ?? b.code }))]" density="compact" hide-details style="max-width: 220px" aria-label="Bâtiment" @update:model-value="v => setWl(r.day, 'office', v === NONE ? null : v)" />
+              </div>
+            </div>
+
+            <div class="zk-card zk-card__body mb-4" data-test="my-status">
+              <div class="zk-head">
+                <span class="zk-head__icon"><v-icon :icon="mdiCalendarClock" size="20" /></span>
+                <div>
+                  <h2 class="zk-head__title">Mes statuts</h2>
+                  <p class="zk-muted text-body-2 mb-0">Absent du bureau ou temps de concentration : ces périodes vous rendent occupé pour les organisateurs de réunions.</p>
+                </div>
+              </div>
+              <div class="d-flex flex-wrap ga-3 align-start mb-2">
+                <v-select v-model="blockDraft.kind" :items="optionList(STATUS_LABEL)" label="Statut" density="compact" hide-details style="max-width: 220px" data-test="block-kind" />
+                <v-text-field v-model="blockDraft.start" type="datetime-local" label="Début" density="compact" hide-details style="max-width: 220px" data-test="block-start" />
+                <v-text-field v-model="blockDraft.end" type="datetime-local" label="Fin" density="compact" hide-details style="max-width: 220px" data-test="block-end" />
+                <v-text-field v-model="blockDraft.message" label="Message (facultatif)" maxlength="200" density="compact" hide-details style="max-width: 260px" />
+                <v-btn color="primary" variant="tonal" :loading="blockBusy" :disabled="!blockDraft.start || !blockDraft.end" data-test="block-add" @click="addBlock">Programmer</v-btn>
+              </div>
+              <ul v-if="blocks.length" class="pa-0 mt-3" style="list-style: none">
+                <li v-for="b in blocks" :key="b.id" class="d-flex align-center ga-2 mb-1" data-test="block-row">
+                  <v-chip size="small" label>{{ STATUS_LABEL[b.kind] }}</v-chip>
+                  <span class="text-body-2">{{ fmtBlock(b.startsAt) }} → {{ fmtBlock(b.endsAt) }}<template v-if="b.message"> · {{ b.message }}</template></span>
+                  <v-btn :icon="mdiClose" size="x-small" variant="text" aria-label="Supprimer ce statut" @click="removeBlock(b.id)" />
+                </li>
+              </ul>
+              <p v-else class="zk-muted text-body-2 mt-2 mb-0">Aucun statut programmé.</p>
+            </div>
+
             <div v-if="session.canManage.value" class="zk-card zk-card__body" data-test="org-agenda">
               <div class="zk-head">
                 <span class="zk-head__icon"><v-icon :icon="mdiDomain" size="20" /></span>
@@ -416,6 +509,14 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               <v-switch :model-value="cal.autoAddLocked" color="primary" density="compact" hide-details label="Imposer à tous de répondre avant l'ajout d'une invitation" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ autoAddLocked: !!v })" />
               <v-select :model-value="cal.shareDefault" :items="optionList(SHARE_LABEL)" label="Partage de l'agenda : par défaut" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ shareDefault: v })" />
               <v-switch :model-value="cal.timeInsights" color="primary" density="compact" hide-details label="Permettre à chacun de voir son temps passé en réunion" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ timeInsights: !!v })" />
+              <p class="text-subtitle-2 mb-1">Lieu de travail</p>
+              <v-switch :model-value="cal.workingLocation" color="primary" density="compact" hide-details label="Permettre à chacun d'indiquer où il travaille" class="mb-2" data-test="wl-switch" :disabled="calBusy" @update:model-value="v => saveOrgCal({ workingLocation: !!v })" />
+              <template v-if="cal.workingLocation">
+                <v-select :model-value="cal.wlBanner" :items="optionList(WL_BANNER_LABEL)" label="Rappel quotidien : jusqu'à quand" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ wlBanner: v })" />
+                <v-text-field v-if="cal.wlBanner === 'repeat'" :model-value="cal.wlRepeatDays" type="number" min="1" max="180" label="Revenir après (jours)" hint="De 1 à 180 jours après la fermeture du rappel." persistent-hint class="mb-3" :disabled="calBusy" @change="(e: Event) => saveOrgCal({ wlRepeatDays: Number((e.target as HTMLInputElement).value) })" />
+                <v-text-field v-model="bannerDraft" label="Texte du rappel" placeholder="Où travaillez-vous aujourd'hui ?" maxlength="100" counter class="mb-2" />
+                <v-btn variant="tonal" class="mb-4" :loading="calBusy" :disabled="(bannerDraft.trim() || null) === cal.wlBannerText" @click="saveOrgCal({ wlBannerText: bannerDraft.trim() || null })">Enregistrer le texte</v-btn>
+              </template>
               <p class="text-subtitle-2 mb-1">Archivage</p>
               <v-text-field v-model="archiveDraft" type="email" label="Adresse d'archivage" placeholder="archives@exemple.com" hint="Chaque création, modification ou annulation de réunion y est envoyée avec son invitation (.ics). Laissez vide pour désactiver." persistent-hint data-test="archive-email" />
               <v-alert type="warning" variant="tonal" density="compact" class="text-body-2 my-3">Cette adresse reçoit le titre, la description, l'horaire, l'organisateur et les invités de toutes les réunions planifiées. Choisissez une boîte sûre.</v-alert>

@@ -4,11 +4,12 @@ import type { Tx } from './db'
 import { icsOf, meetingUrl, plannedOf, type MeetingRow, type Person } from './meetings'
 import { seriesMailFor, type OccurrenceRow, type SeriesRow } from './series'
 import { mails } from './mail-templates'
-import { effectiveAutoAdd, effectiveShare, type AutoAdd, type BufferMode, type AgendaShare } from '../../shared/utils/calendar-settings.ts'
+import { effectiveAutoAdd, effectiveShare, type AutoAdd, type BufferMode, type AgendaShare, type WlBanner } from '../../shared/utils/calendar-settings.ts'
 
 export interface CalendarSettings {
   releaseUnused: boolean, autoreplace: boolean, defaultDurationMin: number, margin: BufferMode, autoAddDefault: AutoAdd, autoAddLocked: boolean,
-  timeInsights: boolean, shareDefault: AgendaShare, archiveEmail: string | null
+  timeInsights: boolean, shareDefault: AgendaShare, archiveEmail: string | null,
+  workingLocation: boolean, wlBanner: WlBanner, wlRepeatDays: number, wlBannerText: string | null
 }
 
 /** Réglages de l'organisation courante (valeurs par défaut tant que rien n'a été enregistré). */
@@ -19,6 +20,7 @@ export async function calendarSettings(tx: Tx): Promise<CalendarSettings> {
     defaultDurationMin: r?.default_duration_min ?? 60, margin: (r?.buffer ?? 'none') as BufferMode,
     autoAddDefault: (r?.auto_add_default ?? 'all') as AutoAdd, autoAddLocked: !!r?.auto_add_locked,
     timeInsights: r ? !!r.time_insights : true, shareDefault: (r?.share_default ?? 'free_busy') as AgendaShare, archiveEmail: r?.archive_email ?? null,
+    workingLocation: !!r?.working_location, wlBanner: (r?.wl_banner ?? 'until_set') as WlBanner, wlRepeatDays: r?.wl_repeat_days ?? 7, wlBannerText: r?.wl_banner_text ?? null,
   }
 }
 

@@ -126,9 +126,14 @@ const roomBusy = ref<string[]>([])
 const roomPending = ref<string[]>([])
 const roomSearch = ref('')
 let roomSeq = 0
+// Salles suggérées d'après les lieux de travail déclarés ce jour-là (bâtiment le plus fréquenté d'abord).
+const suggested = ref<string[]>([])
 const filteredRooms = computed(() => {
   const q = roomSearch.value.trim().toLowerCase()
-  return q ? rooms.value.filter(r => r.autoName.toLowerCase().includes(q)) : rooms.value
+  const list = q ? rooms.value.filter(r => r.autoName.toLowerCase().includes(q)) : rooms.value
+  if (!suggested.value.length) return list
+  const rank = (id: string) => { const i = suggested.value.indexOf(id); return i < 0 ? Infinity : i }
+  return [...list].sort((a, b) => rank(a.id) - rank(b.id))
 })
 const participants = computed(() => invitees.value.length + 1)
 const tooSmall = computed(() => rooms.value.filter(r => resourceIds.value.includes(r.id) && r.capacity < participants.value))
@@ -144,6 +149,8 @@ async function checkRooms() {
   if (seq !== roomSeq) return
   roomBusy.value = r?.busy ?? []
   roomPending.value = r?.pending ?? []
+  const sg = await api<{ resourceIds: string[] }>(`/api/orgs/${orgId}/resources/suggestions?day=${date.value}&userIds=${invitees.value.join(',')}`).catch(() => null)
+  if (seq === roomSeq) suggested.value = sg?.resourceIds ?? []
 }
 watch([startDate, duration, () => invitees.value.join(','), seriesScope, open], () => {
   clearTimeout(availTimer)
@@ -382,6 +389,7 @@ async function submit() {
                 <v-chip v-if="existingBooking(r.id)" size="x-small" :color="existingBooking(r.id)!.status === 'declined' ? 'error' : existingBooking(r.id)!.status === 'pending' ? 'warning' : 'success'" variant="tonal">{{ bookingBadge(existingBooking(r.id)) }}</v-chip>
                 <v-chip v-else-if="!seriesScope && roomBusy.includes(r.id)" size="x-small" color="error" variant="tonal">Occupée</v-chip>
                 <v-chip v-else-if="!seriesScope && roomPending.includes(r.id)" size="x-small" color="warning" variant="tonal">Demandée</v-chip>
+                <v-chip v-else-if="suggested.includes(r.id)" size="x-small" color="primary" variant="tonal" data-test="suggested">Suggérée</v-chip>
                 <v-chip v-else-if="r.autoAccept === 'manual'" size="x-small" variant="tonal">Sur approbation</v-chip>
               </li>
               <li v-if="!filteredRooms.length" class="zk-sched__none">Aucune ressource.</li>

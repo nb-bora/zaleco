@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { STATUS_LABEL, type StatusKind } from '../../../../../shared/utils/calendar-settings.ts'
 
 const MAX_RANGE_MS = 48 * 3_600_000 // on choisit un créneau, pas une semaine
 
@@ -43,9 +44,19 @@ export default defineEventHandler(async (event) => {
          AND c.scheduled_at < ${q.to} AND c.scheduled_at + COALESCE(c.duration_min, 60) * interval '1 minute' > ${q.from}
          AND (${q.exclude ?? null}::uuid IS NULL OR c.id <> ${q.exclude ?? null}::uuid)
        ORDER BY c.scheduled_at`
+    // Absences et temps de concentration programmés : occupé aussi (libellé donné aux mêmes personnes que le titre d'une réunion).
+    const blocks = await tx`
+      SELECT user_id, kind, starts_at, ends_at FROM user_status_blocks
+       WHERE user_id = ANY(${shown}::uuid[]) AND starts_at < ${q.to} AND ends_at > ${q.from} ORDER BY starts_at`
+    const statusBusy = blocks.map(b => ({
+      userId: b.user_id as string,
+      start: new Date(b.starts_at as string).toISOString(),
+      end: new Date(b.ends_at as string).toISOString(),
+      ...((admin || b.user_id === user.id || levels.get(b.user_id as string) === 'all') ? { title: STATUS_LABEL[b.kind as StatusKind] } : {}),
+    }))
     return {
       hidden,
-      busy: rows.map((r) => {
+      busy: [...statusBusy, ...rows.map((r) => {
         const start = new Date(r.scheduled_at as string | Date)
         return {
           userId: r.user_id as string,
@@ -53,7 +64,7 @@ export default defineEventHandler(async (event) => {
           end: new Date(start.getTime() + Number(r.duration_min) * 60_000).toISOString(),
           ...((admin || r.user_id === user.id || levels.get(r.user_id) === 'all') ? { title: (r.title ?? 'Réunion ZALEKO') as string } : {}),
         }
-      }),
+      })],
     }
   })
 })

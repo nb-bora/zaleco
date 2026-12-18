@@ -34,3 +34,36 @@ export function applyBuffer(start: Date, durationMin: number, mode: BufferMode):
 export const effectiveShare = (pref: AgendaShare | null | undefined, orgDefault: AgendaShare): AgendaShare => pref ?? orgDefault
 /** Ajout des invitations : si l'organisation l'impose, « après réponse » quoi qu'ait choisi la personne. */
 export const effectiveAutoAdd = (pref: AutoAdd | null | undefined, orgDefault: AutoAdd, locked: boolean): AutoAdd => (locked ? 'after_response' : (pref ?? orgDefault))
+
+// ---------------------------------------------------------------- lieu de travail et statuts
+export type WorkKind = 'home' | 'office' | 'other'
+export type WlBanner = 'until_set' | 'until_dismissed' | 'repeat'
+export type StatusKind = 'ooo' | 'focus'
+export const WORK_KIND_LABEL: Record<WorkKind, string> = { home: 'À domicile', office: 'Au bureau', other: 'Autre lieu' }
+export const WL_BANNER_LABEL: Record<WlBanner, string> = {
+  until_set: 'Jusqu\'à ce que le lieu du jour soit renseigné',
+  until_dismissed: 'Jusqu\'à ce que la personne ferme le rappel',
+  repeat: 'Revenir à intervalle régulier après fermeture',
+}
+export const STATUS_LABEL: Record<StatusKind, string> = { ooo: 'Absent du bureau', focus: 'Temps de concentration' }
+export const WL_BANNER_TEXT_MAX = 100
+export const WL_REPEAT_MIN = 1
+export const WL_REPEAT_MAX = 180
+/** Plage maximale (jours) pour lire ou écrire des lieux de travail en une fois. */
+export const WL_MAX_DAYS = 62
+export const DEFAULT_BANNER_TEXT = 'Où travaillez-vous aujourd\'hui ?'
+
+/** Le rappel s'affiche-t-il ? Jamais si la fonction est désactivée ou si le lieu du jour est déjà renseigné. */
+export function bannerVisible(o: { enabled: boolean, mode: WlBanner, repeatDays: number, hasToday: boolean, dismissedAt: Date | null, now: Date }): boolean {
+  if (!o.enabled || o.hasToday) return false
+  if (o.mode === 'until_set') return true
+  if (!o.dismissedAt) return true
+  if (o.mode === 'until_dismissed') return false
+  return o.now.getTime() - o.dismissedAt.getTime() >= o.repeatDays * 86_400_000
+}
+
+/** Bâtiments classés par nombre de personnes présentes (égalité : ordre alphabétique du code). */
+export function rankBuildings<T extends { code: string }>(counts: Map<string, number>, info: Map<string, T>): Array<T & { buildingId: string, people: number }> {
+  return [...counts].filter(([id]) => info.has(id)).map(([id, people]) => ({ ...info.get(id)!, buildingId: id, people }))
+    .sort((a, b) => b.people - a.people || a.code.localeCompare(b.code))
+}

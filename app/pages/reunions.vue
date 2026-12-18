@@ -98,6 +98,34 @@ async function loadInsight() {
 }
 onMounted(loadInsight)
 watch(orgId, loadInsight)
+// Rappel « Où travaillez-vous aujourd'hui ? » (si l'organisation a activé le lieu de travail).
+const wlBanner = ref<{ text: string } | null>(null)
+const wlBuildings = ref<{ id: string, code: string, name: string | null }[]>([])
+const wlPickBuilding = ref(false)
+const todayLocal = () => zonedParts(new Date(), tz.value).date
+async function loadBanner() {
+  wlBanner.value = null
+  if (!orgId.value) return
+  const r = await api<{ show: boolean, text?: string }>(`/api/orgs/${orgId.value}/working-locations/banner`, { query: { today: todayLocal() } }).catch(() => null)
+  wlBanner.value = r?.show ? { text: r.text ?? '' } : null
+}
+async function pickOffice() {
+  wlBuildings.value = await api<{ id: string, code: string, name: string | null }[]>(`/api/orgs/${orgId.value}/buildings`).catch(() => [])
+  if (wlBuildings.value.length) wlPickBuilding.value = true
+  else await setWorkplace('office', null)
+}
+async function setWorkplace(kind: 'home' | 'office' | 'other', buildingId: string | null) {
+  try {
+    await api(`/api/orgs/${orgId.value}/working-locations`, { method: 'PUT', body: { days: [todayLocal()], kind, buildingId } })
+    wlBanner.value = null; wlPickBuilding.value = false
+  } catch { /* le rappel reste affiché */ }
+}
+async function dismissBanner() {
+  wlBanner.value = null; wlPickBuilding.value = false
+  await api(`/api/orgs/${orgId.value}/working-locations/banner-dismiss`, { method: 'POST', body: {} }).catch(() => {})
+}
+onMounted(loadBanner)
+watch(orgId, loadBanner)
 watch([tab, orgId], () => { if (tab.value !== 'calendar') load() })
 usePolling(() => { if (!dialog.value && !recDialog.value) return silent() }, 30_000)
 async function silent() {
@@ -173,6 +201,20 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
 
 <template>
   <div class="zk-meet">
+    <v-alert v-if="wlBanner" type="info" variant="tonal" density="compact" class="mb-4" data-test="wl-banner" closable close-label="Fermer le rappel" @click:close="dismissBanner">
+      <div class="d-flex flex-wrap align-center ga-2">
+        <strong class="mr-2">{{ wlBanner.text }}</strong>
+        <template v-if="!wlPickBuilding">
+          <v-btn size="small" variant="tonal" data-test="wl-home" @click="setWorkplace('home', null)">À domicile</v-btn>
+          <v-btn size="small" variant="tonal" data-test="wl-office" @click="pickOffice">Au bureau</v-btn>
+          <v-btn size="small" variant="tonal" data-test="wl-other" @click="setWorkplace('other', null)">Autre lieu</v-btn>
+        </template>
+        <template v-else>
+          <v-btn v-for="b in wlBuildings" :key="b.id" size="small" variant="tonal" data-test="wl-building" @click="setWorkplace('office', b.id)">{{ b.name ?? b.code }}</v-btn>
+          <v-btn size="small" variant="text" @click="setWorkplace('office', null)">Autre bâtiment</v-btn>
+        </template>
+      </div>
+    </v-alert>
     <header class="zk-meet__head">
       <div>
         <h1>Réunions</h1>

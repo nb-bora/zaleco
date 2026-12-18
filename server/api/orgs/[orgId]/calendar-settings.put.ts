@@ -18,6 +18,11 @@ const Body = z.object({
   shareDefault: z.enum(['none', 'free_busy', 'all']),
   /** Copie de chaque création, modification et annulation de réunion envoyée à cette adresse (journal). null : désactivé. */
   archiveEmail: email.nullable(),
+  /** Lieu de travail : chacun indique où il travaille chaque jour ; rappel configurable. */
+  workingLocation: z.boolean(),
+  wlBanner: z.enum(['until_set', 'until_dismissed', 'repeat']),
+  wlRepeatDays: z.number().int().min(1).max(180),
+  wlBannerText: z.string().trim().max(100).nullable().transform(v => v || null),
 }).partial().refine(b => Object.keys(b).length > 0, { message: 'Rien à modifier.' })
 
 // Réglages d'agenda de l'organisation (propriétaires et administrateurs). Les champs absents ne changent pas.
@@ -28,11 +33,12 @@ export default defineEventHandler(async (event) => {
   return withOrg(orgId, async (tx) => {
     const cur = await calendarSettings(tx)
     const n = { ...cur, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)) } as typeof cur
-    await tx`INSERT INTO calendar_settings (org_id, release_unused, autoreplace, default_duration_min, buffer, auto_add_default, auto_add_locked, time_insights, share_default, archive_email, updated_by)
-             VALUES (${orgId}, ${n.releaseUnused}, ${n.autoreplace}, ${n.defaultDurationMin}, ${n.margin}, ${n.autoAddDefault}, ${n.autoAddLocked}, ${n.timeInsights}, ${n.shareDefault}, ${n.archiveEmail}, ${user.id})
+    await tx`INSERT INTO calendar_settings (org_id, release_unused, autoreplace, default_duration_min, buffer, auto_add_default, auto_add_locked, time_insights, share_default, archive_email, working_location, wl_banner, wl_repeat_days, wl_banner_text, updated_by)
+             VALUES (${orgId}, ${n.releaseUnused}, ${n.autoreplace}, ${n.defaultDurationMin}, ${n.margin}, ${n.autoAddDefault}, ${n.autoAddLocked}, ${n.timeInsights}, ${n.shareDefault}, ${n.archiveEmail}, ${n.workingLocation}, ${n.wlBanner}, ${n.wlRepeatDays}, ${n.wlBannerText}, ${user.id})
              ON CONFLICT (org_id) DO UPDATE SET release_unused = EXCLUDED.release_unused, autoreplace = EXCLUDED.autoreplace, default_duration_min = EXCLUDED.default_duration_min,
                buffer = EXCLUDED.buffer, auto_add_default = EXCLUDED.auto_add_default, auto_add_locked = EXCLUDED.auto_add_locked, time_insights = EXCLUDED.time_insights,
-               share_default = EXCLUDED.share_default, archive_email = EXCLUDED.archive_email, updated_at = now(), updated_by = EXCLUDED.updated_by`
+               share_default = EXCLUDED.share_default, archive_email = EXCLUDED.archive_email, working_location = EXCLUDED.working_location, wl_banner = EXCLUDED.wl_banner,
+               wl_repeat_days = EXCLUDED.wl_repeat_days, wl_banner_text = EXCLUDED.wl_banner_text, updated_at = now(), updated_by = EXCLUDED.updated_by`
     // L'adresse d'archivage reçoit des données de réunions : son changement est tracé (sans la consigner en clair dans les métadonnées d'autres événements).
     await audit(tx, { orgId, actorId: user.id, action: 'calendar.settings', meta: { fields: Object.keys(b), archive: n.archiveEmail ? 'on' : 'off' } })
     return n
