@@ -353,7 +353,75 @@ async function removeBlock(id: string) {
   if (!orgId) return
   try { await api(`/api/orgs/${orgId}/status-blocks/${id}`, { method: 'DELETE' }); await loadBlocks() } catch (e) { notify(errorMessage(e), 'error') }
 }
-watch(tab, async (t) => { if (t === 'agenda') { await loadCal(); await Promise.all([loadWl(), loadBlocks()]) } }, { immediate: true })
+
+// Agendas de groupe.
+interface GroupItem { id: string, name: string, description: string | null, timezone: string, visibility: 'org' | 'members', memberCount: number, myRole: string | null, canManage: boolean, canAdd: boolean }
+interface GroupMeeting { id: string, title: string, scheduledAt: string, durationMin: number, cancelled: boolean, organizer: string }
+const groups = ref<GroupItem[]>([])
+const orgMembers = ref<{ id: string, displayName: string }[]>([])
+const gDialog = ref(false)
+const gBusy = ref(false)
+const gError = ref<string | null>(null)
+const gForm = reactive({ id: '' as string, name: '', description: '', timezone: '', visibility: 'members' as 'org' | 'members', memberIds: [] as string[], managerIds: [] as string[] })
+const gOpen = ref<string | null>(null)
+const gMeetings = ref<GroupMeeting[]>([])
+const GROUP_VIS: Record<string, string> = { members: 'Membres seulement', org: 'Toute l\'organisation' }
+async function loadGroups() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  try { groups.value = await api<GroupItem[]>(`/api/orgs/${orgId}/groups`) } catch (e) { notify(errorMessage(e), 'error') }
+}
+async function newGroup() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  Object.assign(gForm, { id: '', name: '', description: '', timezone: session.user.value?.timezone ?? '', visibility: 'members', memberIds: [], managerIds: [] })
+  gError.value = null
+  orgMembers.value = await api<{ id: string, displayName: string }[]>(`/api/orgs/${orgId}/members`).catch(() => [])
+  gDialog.value = true
+}
+async function editGroup(g: GroupItem) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  const d = await api<{ members: { id: string, role: string }[] }>(`/api/orgs/${orgId}/groups/${g.id}`).catch(() => null)
+  if (!d) return
+  orgMembers.value = await api<{ id: string, displayName: string }[]>(`/api/orgs/${orgId}/members`).catch(() => [])
+  Object.assign(gForm, { id: g.id, name: g.name, description: g.description ?? '', timezone: g.timezone, visibility: g.visibility, memberIds: d.members.map(m => m.id), managerIds: d.members.filter(m => m.role === 'manager').map(m => m.id) })
+  gError.value = null
+  gDialog.value = true
+}
+async function saveGroup() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  gBusy.value = true; gError.value = null
+  try {
+    const base = { name: gForm.name.trim(), description: gForm.description.trim() || null, timezone: gForm.timezone.trim() || undefined, visibility: gForm.visibility }
+    if (!gForm.id) {
+      await api(`/api/orgs/${orgId}/groups`, { method: 'POST', body: { ...base, memberIds: gForm.memberIds } })
+    } else {
+      await api(`/api/orgs/${orgId}/groups/${gForm.id}`, { method: 'PATCH', body: base })
+      const all = [...new Set([...gForm.memberIds, ...gForm.managerIds])]
+      await api(`/api/orgs/${orgId}/groups/${gForm.id}/members`, { method: 'PUT', body: { members: all.map(userId => ({ userId, role: gForm.managerIds.includes(userId) ? 'manager' : 'member' })) } })
+    }
+    gDialog.value = false
+    await loadGroups(); notify('Agenda de groupe enregistré')
+  } catch (e) { gError.value = errorMessage(e) } finally { gBusy.value = false }
+}
+async function removeGroup(g: GroupItem) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId || !window.confirm(`Supprimer l'agenda « ${g.name} » ? Ses réunions sont conservées, sans groupe.`)) return
+  try { await api(`/api/orgs/${orgId}/groups/${g.id}`, { method: 'DELETE' }); if (gOpen.value === g.id) gOpen.value = null; await loadGroups(); notify('Agenda de groupe supprimé') } catch (e) { notify(errorMessage(e), 'error') }
+}
+async function toggleGroup(g: GroupItem) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  if (gOpen.value === g.id) { gOpen.value = null; return }
+  const from = new Date(); const to = new Date(from.getTime() + 30 * 86_400_000)
+  try {
+    gMeetings.value = await api<GroupMeeting[]>(`/api/orgs/${orgId}/groups/${g.id}/meetings`, { query: { from: from.toISOString(), to: to.toISOString() } })
+    gOpen.value = g.id
+  } catch (e) { notify(errorMessage(e), 'error') }
+}
+watch(tab, async (t) => { if (t === 'agenda') { await loadCal(); await Promise.all([loadWl(), loadBlocks(), loadGroups()]) } }, { immediate: true })
 
 // Agenda en lecture seule : le lien complet n'est affiché qu'au moment où il est créé ou renouvelé.
 const feedActive = ref(false)
@@ -494,6 +562,54 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               </ul>
               <p v-else class="zk-muted text-body-2 mt-2 mb-0">Aucun statut programmé.</p>
             </div>
+
+            <div class="zk-card zk-card__body mb-4" data-test="groups">
+              <div class="zk-head">
+                <span class="zk-head__icon"><v-icon :icon="mdiDomain" size="20" /></span>
+                <div class="flex-1-1">
+                  <h2 class="zk-head__title">Agendas de groupe</h2>
+                  <p class="zk-muted text-body-2 mb-0">Un agenda partagé par une équipe ou un projet : rattachez-y des réunions à la planification.</p>
+                </div>
+                <v-btn color="primary" variant="tonal" :prepend-icon="mdiPlus" data-test="group-new" @click="newGroup">Nouveau</v-btn>
+              </div>
+              <p v-if="!groups.length" class="zk-muted text-body-2 mb-0">Aucun agenda de groupe.</p>
+              <div v-for="g in groups" :key="g.id" class="mb-3" data-test="group-row">
+                <div class="d-flex flex-wrap align-center ga-2">
+                  <strong>{{ g.name }}</strong>
+                  <v-chip size="x-small" label>{{ GROUP_VIS[g.visibility] }}</v-chip>
+                  <span class="zk-muted text-body-2">{{ g.memberCount }} membre{{ g.memberCount > 1 ? 's' : '' }} · {{ g.timezone }}</span>
+                  <v-spacer />
+                  <v-btn size="small" variant="text" data-test="group-open" @click="toggleGroup(g)">{{ gOpen === g.id ? 'Masquer' : 'Voir l\'agenda' }}</v-btn>
+                  <v-btn v-if="g.canManage" size="small" variant="text" @click="editGroup(g)">Modifier</v-btn>
+                  <v-btn v-if="g.canManage" size="small" variant="text" color="error" @click="removeGroup(g)">Supprimer</v-btn>
+                </div>
+                <p v-if="g.description" class="zk-muted text-body-2 mb-1">{{ g.description }}</p>
+                <ul v-if="gOpen === g.id" class="pa-0 mt-1" style="list-style: none" data-test="group-meetings">
+                  <li v-for="m in gMeetings" :key="m.id" class="text-body-2" :style="m.cancelled ? 'text-decoration: line-through; opacity: .6' : ''">{{ fmtBlock(m.scheduledAt) }} · {{ m.title }} ({{ m.durationMin }} min) — {{ m.organizer }}</li>
+                  <li v-if="!gMeetings.length" class="zk-muted text-body-2">Aucune réunion dans les 30 prochains jours.</li>
+                </ul>
+              </div>
+            </div>
+
+            <v-dialog v-model="gDialog" max-width="560">
+              <v-card>
+                <v-card-title>{{ gForm.id ? 'Modifier l\'agenda de groupe' : 'Nouvel agenda de groupe' }}</v-card-title>
+                <v-card-text>
+                  <v-alert v-if="gError" type="error" variant="tonal" density="compact" class="mb-3">{{ gError }}</v-alert>
+                  <v-text-field v-model="gForm.name" label="Nom" maxlength="100" class="mb-2" data-test="group-name" />
+                  <v-textarea v-model="gForm.description" label="Description (facultatif)" maxlength="500" rows="2" auto-grow class="mb-2" />
+                  <v-text-field v-model="gForm.timezone" label="Fuseau horaire" placeholder="Africa/Douala" class="mb-2" />
+                  <v-select v-model="gForm.visibility" :items="optionList(GROUP_VIS)" label="Visibilité" class="mb-2" />
+                  <v-autocomplete v-model="gForm.memberIds" :items="orgMembers" item-title="displayName" item-value="id" multiple chips closable-chips label="Membres" class="mb-2" />
+                  <v-autocomplete v-if="gForm.id" v-model="gForm.managerIds" :items="orgMembers.filter(m => gForm.memberIds.includes(m.id) || gForm.managerIds.includes(m.id))" item-title="displayName" item-value="id" multiple chips closable-chips label="Gestionnaires" hint="Ils peuvent modifier le groupe et ses membres." persistent-hint />
+                </v-card-text>
+                <v-card-actions>
+                  <v-spacer />
+                  <v-btn variant="text" @click="gDialog = false">Annuler</v-btn>
+                  <v-btn color="primary" variant="flat" :loading="gBusy" :disabled="!gForm.name.trim()" data-test="group-save" @click="saveGroup">Enregistrer</v-btn>
+                </v-card-actions>
+              </v-card>
+            </v-dialog>
 
             <div v-if="session.canManage.value" class="zk-card zk-card__body" data-test="org-agenda">
               <div class="zk-head">

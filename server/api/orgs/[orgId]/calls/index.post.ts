@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { MAX_OCCURRENCES } from '../../../../../shared/utils/recurrence.ts'
 import { MAX_RESOURCES_PER_MEETING } from '../../../../../shared/utils/bookings.ts'
 import { mailNotices, slotOf, syncBookings, type Notice } from '../../../../utils/bookings'
+import { assertCanUseGroup } from '../../../../utils/groups'
 import { MAX_AHEAD_MS, insertSeries, planSeries, mailSeries } from '../../../../utils/series'
 
 // Règle de répétition : une fin obligatoire, soit une date, soit un nombre de réunions.
@@ -24,12 +25,14 @@ const Body = z.object({
   inviteeIds: z.array(z.string().uuid()).max(MAX_INVITEES).optional(),
   /** Salles et ressources à réserver (réunions planifiées). Chaque ressource applique sa propre politique d'acceptation. */
   resourceIds: z.array(z.string().uuid()).max(MAX_RESOURCES_PER_MEETING).optional(),
+  /** Agenda de groupe auquel rattacher la réunion (il faut en être membre). */
+  groupId: z.string().uuid().optional(),
 })
 
 // Crée une réunion : instantanée, rattachée à une discussion, ou planifiée (date, durée, invités, e-mails avec agenda).
 export default defineEventHandler(async (event) => {
   const orgId = uuidParam(event, 'orgId')
-  const { user } = await requireMember(event, orgId)
+  const { user, role } = await requireMember(event, orgId)
   const body = await parseBody(event, Body)
   livekitConfig()
 
@@ -38,7 +41,7 @@ export default defineEventHandler(async (event) => {
     if (scheduled.getTime() < Date.now() - 5 * 60_000) throw createError({ statusCode: 400, message: 'La date de la réunion est déjà passée.', data: { field: 'scheduledAt' } })
     if (scheduled.getTime() > Date.now() + MAX_AHEAD_MS) throw createError({ statusCode: 400, message: 'Planifiez au plus un an à l\'avance.', data: { field: 'scheduledAt' } })
     if (!body.title) throw createError({ statusCode: 400, message: 'Donnez un titre à la réunion planifiée.', data: { field: 'title' } })
-  } else if (body.inviteeIds?.length || body.description || body.durationMin || body.recurrence || body.resourceIds?.length) {
+  } else if (body.inviteeIds?.length || body.description || body.durationMin || body.recurrence || body.resourceIds?.length || body.groupId) {
     throw createError({ statusCode: 400, message: 'Invités, durée, description, récurrence et salles ne concernent que les réunions planifiées.' })
   }
   if (body.recurrence && !scheduled) throw createError({ statusCode: 400, message: 'La récurrence exige une date de début.', data: { field: 'scheduledAt' } })
@@ -52,12 +55,14 @@ export default defineEventHandler(async (event) => {
   if (plan) {
     const made = await withOrg(orgId, async (tx) => {
       if (body.conversationId) await assertParticipant(tx, body.conversationId, user.id)
+      if (body.groupId) await assertCanUseGroup(tx, body.groupId, user.id, role)
       const ids = [...new Set((body.inviteeIds ?? []).map(s => s.toLowerCase()))].filter(id => id !== user.id)
       const out = await insertSeries(tx, {
         orgId, userId: user.id, plan, tz, title: body.title ?? null, description: body.description || null,
         durationMin, conversationId: body.conversationId ?? null, inviteeIds: ids,
         code: meetingCode,
       })
+      if (body.groupId) await tx`UPDATE calls SET group_id = ${body.groupId} WHERE series_id = ${out.series.id}`
       const me = await personById(tx, user.id)
       const booked = await syncBookings(tx, orgId, me, out.calls.map(slotOf), notices, { wanted: body.resourceIds ?? [] })
       await audit(tx, { orgId, actorId: user.id, action: 'call.series_created', target: out.series.id, meta: { occurrences: out.calls.length, invitees: out.invited.length, resources: booked.length } })
@@ -74,6 +79,7 @@ export default defineEventHandler(async (event) => {
 
   const result = await withOrg(orgId, async (tx) => {
     if (body.conversationId) await assertParticipant(tx, body.conversationId, user.id)
+    if (body.groupId) await assertCanUseGroup(tx, body.groupId, user.id, role)
     // Un seul appel instantané actif par discussion : on rejoint celui qui existe plutôt que d'en créer un second.
     if (body.conversationId && !scheduled) {
       const [open] = await tx`SELECT * FROM calls WHERE conversation_id = ${body.conversationId} AND ended_at IS NULL AND scheduled_at IS NULL ORDER BY created_at DESC LIMIT 1`
@@ -82,9 +88,9 @@ export default defineEventHandler(async (event) => {
     for (let i = 0; i < 5; i++) {
       try {
         const [r] = await tx.savepoint(sp => sp`
-          INSERT INTO calls (org_id, code, title, conversation_id, created_by, scheduled_at, duration_min, description)
+          INSERT INTO calls (org_id, code, title, conversation_id, created_by, scheduled_at, duration_min, description, group_id)
           VALUES (${orgId}, ${meetingCode()}, ${body.title ?? null}, ${body.conversationId ?? null}, ${user.id},
-                  ${scheduled}, ${scheduled ? durationMin : null}, ${scheduled ? (body.description || null) : null}) RETURNING *`)
+                  ${scheduled}, ${scheduled ? durationMin : null}, ${scheduled ? (body.description || null) : null}, ${body.groupId ?? null}) RETURNING *`)
         let invited: Person[] = []
         if (scheduled) {
           const ids = [...new Set((body.inviteeIds ?? []).map(s => s.toLowerCase()))].filter(id => id !== user.id)

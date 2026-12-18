@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MAX_RESOURCES_PER_MEETING } from '../../../../../../shared/utils/bookings.ts'
+import { assertCanUseGroup } from '../../../../../utils/groups'
 import { mailNotices, slotOf, syncBookings, type Notice } from '../../../../../utils/bookings'
 import { zonedParts, zonedToDate } from '../../../../../../shared/utils/timezone.ts'
 import { loadSeries, mailSeries, seriesOccurrences } from '../../../../../utils/series'
@@ -14,6 +15,8 @@ const Body = z.object({
   inviteeIds: z.array(z.string().uuid()).max(MAX_INVITEES).optional(),
   /** Ressources de toutes les occurrences à venir. */
   resourceIds: z.array(z.string().uuid()).max(MAX_RESOURCES_PER_MEETING).optional(),
+  /** Agenda de groupe de toutes les occurrences à venir (null : les retirer du groupe). */
+  groupId: z.string().uuid().nullable().optional(),
 }).refine(b => Object.keys(b).length > 0, { message: 'Rien à modifier.' })
 
 // Modifie les réunions à venir d'une série : titre, description, durée, heure, invités.
@@ -37,6 +40,8 @@ export default defineEventHandler(async (event) => {
        ORDER BY scheduled_at FOR UPDATE`
     if (!future.length) throw createError({ statusCode: 409, message: 'Aucune réunion à venir dans cette série.' })
     const ids = future.map(r => r.id as string)
+    if (body.groupId) await assertCanUseGroup(tx, body.groupId, user.id, role)
+    if (body.groupId !== undefined) await tx`UPDATE calls SET group_id = ${body.groupId} WHERE id = ANY(${ids}::uuid[])`
     const retimed = new Set<string>()
 
     if (body.time !== undefined && body.time !== s.time_of_day) {

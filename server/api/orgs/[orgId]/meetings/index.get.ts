@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
       OR (c.conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.conversation_id AND m.user_id = ${user.id})))`
     const over = tx`(c.scheduled_at + COALESCE(c.duration_min, 60) * interval '1 minute' + interval '2 hours' <= now())`
     const rows = await tx`
-      SELECT c.*, u.display_name AS creator_name,
+      SELECT c.*, u.display_name AS creator_name, (SELECT g.name FROM calendar_groups g WHERE g.id = c.group_id) AS group_name,
              (SELECT json_agg(json_build_object('id', iu.id, 'displayName', iu.display_name, 'rsvp', i.rsvp) ORDER BY iu.display_name)
                 FROM call_invitees i JOIN users iu ON iu.id = i.user_id WHERE i.call_id = c.id) AS invitees,
              (SELECT i.rsvp FROM call_invitees i WHERE i.call_id = c.id AND i.user_id = ${user.id}) AS my_rsvp,
@@ -47,6 +47,8 @@ export default defineEventHandler(async (event) => {
       ...toCall(r),
       bookings: booked.get(r.id) ?? [],
       creatorName: r.creator_name as string,
+      groupId: (r.group_id ?? null) as string | null,
+      groupName: (r.group_name ?? null) as string | null,
       invitees: (r.invitees ?? []) as { id: string, displayName: string, rsvp: string }[],
       myRsvp: (r.my_rsvp ?? null) as string | null,
       recordings: r.recordings as number,

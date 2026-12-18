@@ -13,6 +13,7 @@ export interface MeetingItem {
   conversationId: string | null, cancelledAt: string | null, endedAt: string | null, creatorName: string, mine: boolean
   invitees: { id: string, displayName: string, rsvp: string }[], myRsvp: string | null, recordings: number
   seriesId?: string | null, detached?: boolean
+  groupId?: string | null, groupName?: string | null
   bookings?: BookingItem[]
 }
 export interface BookingItem { id: string, resourceId: string | null, name: string, status: 'pending' | 'accepted' | 'declined', reason: string | null, autoAction?: 'released' | 'replaced' | null, replacedName?: string | null }
@@ -50,6 +51,10 @@ const until = ref('')
 const BASE_DURATIONS = [15, 30, 45, 60, 90, 120, 180]
 // Réglages d'agenda : durée par défaut de l'organisation et marge de la personne.
 const orgDuration = ref(60)
+// Agenda de groupe : seuls ceux où l'on peut ajouter une réunion sont proposés.
+const groupChoices = ref<{ id: string, name: string }[]>([])
+const groupId = ref<string | null>(null)
+const groupInitial = ref<string | null>(null)
 const margin = ref<BufferMode>('none')
 const useMargin = ref(true)
 const DURATIONS = computed(() => [...new Set([...BASE_DURATIONS, orgDuration.value])].sort((a, b) => a - b))
@@ -200,9 +205,12 @@ watch(open, async (v) => {
   until.value = addDays(date.value, 28)
   resourceIds.value = (m?.bookings ?? []).map(b => b.resourceId).filter((x): x is string => !!x)
   roomSearch.value = ''
+  groupId.value = m?.groupId ?? null
+  groupInitial.value = groupId.value
   const orgId = session.currentOrg.value?.id
   if (orgId && !members.value.length) members.value = await api<OrgMember[]>(`/api/orgs/${orgId}/members`).catch(() => [])
   if (orgId) rooms.value = await api<RoomItem[]>(`/api/orgs/${orgId}/resources`).catch(() => [])
+  if (orgId) groupChoices.value = (await api<{ id: string, name: string, canAdd: boolean }[]>(`/api/orgs/${orgId}/groups`).catch(() => [])).filter(g => g.canAdd || g.id === groupId.value)
   if (orgId && !m) {
     const cs = await api<{ defaultDurationMin: number, me: { margin: BufferMode } }>(`/api/orgs/${orgId}/calendar-settings`).catch(() => null)
     if (cs) { orgDuration.value = cs.defaultDurationMin; margin.value = cs.me.margin; duration.value = cs.defaultDurationMin; useMargin.value = true }
@@ -262,6 +270,7 @@ async function submit() {
         body: {
           title: title.value.trim(), durationMin: duration.value, time: time.value.slice(0, 5),
           description: description.value.trim() || null, inviteeIds: invitees.value, resourceIds: resourceIds.value,
+          ...(groupId.value !== groupInitial.value ? { groupId: groupId.value } : {}),
         },
       })
     } else if (m) {
@@ -271,6 +280,7 @@ async function submit() {
         description: description.value.trim() || null,
         ...(m.seriesId ? {} : { inviteeIds: invitees.value }),
         resourceIds: resourceIds.value,
+        ...(groupId.value !== groupInitial.value ? { groupId: groupId.value } : {}),
       }
       const out = await api<{ bookings?: BookingItem[] }>(`/api/orgs/${orgId}/calls/${m.id}`, { method: 'PATCH', body })
       notes.push(...bookingNotes(out.bookings ?? []))
@@ -280,6 +290,7 @@ async function submit() {
         inviteeIds: invitees.value, description: description.value.trim() || undefined,
         ...(repeat.value ? { recurrence: rule.value } : {}),
         ...(resourceIds.value.length ? { resourceIds: resourceIds.value } : {}),
+        ...(groupId.value ? { groupId: groupId.value } : {}),
       }
       const out = await api<{ bookings?: { name: string, outcomes: { status: string, reason: string | null, replacedBy?: string }[] }[] }>(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
       for (const b of out.bookings ?? []) {
@@ -354,6 +365,7 @@ async function submit() {
             </div>
           </template>
 
+          <v-select v-if="groupChoices.length" v-model="groupId" :items="groupChoices" item-title="name" item-value="id" label="Agenda de groupe" clearable density="compact" variant="outlined" hide-details class="mb-3" data-test="group-select" />
           <h3 class="zk-sched__h">Invités <small>({{ invitees.length }})</small></h3>
           <p class="zk-sched__hint">Chaque invité reçoit un e-mail avec l'invitation à ajouter à son agenda, puis un rappel 15 minutes avant.</p>
           <v-text-field v-model="search" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher un membre" variant="outlined" density="compact" hide-details class="mb-2" />

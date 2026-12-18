@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MAX_RESOURCES_PER_MEETING } from '../../../../../../shared/utils/bookings.ts'
+import { assertCanUseGroup } from '../../../../../utils/groups'
 import { bookingsOf, mailNotices, slotOf, syncBookings, type Notice } from '../../../../../utils/bookings'
 import { loadSeries, mailSeries, seriesOccurrences, seriesPeople } from '../../../../../utils/series'
 
@@ -11,6 +12,8 @@ const Body = z.object({
   inviteeIds: z.array(z.string().uuid()).max(MAX_INVITEES).optional(),
   /** Ressources voulues pour cette réunion (ou cette occurrence) : celles qui manquent sont demandées, les autres libérées. */
   resourceIds: z.array(z.string().uuid()).max(MAX_RESOURCES_PER_MEETING).optional(),
+  /** Agenda de groupe (null : retirer la réunion du groupe). */
+  groupId: z.string().uuid().nullable().optional(),
 }).refine(b => Object.keys(b).length > 0, { message: 'Rien à modifier.' })
 
 // Modifie une réunion planifiée (organisateur ou administrateur) : les invités reçoivent la mise à jour avec un agenda à jour,
@@ -33,6 +36,7 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, message: 'Les invités d\'une réunion récurrente se modifient pour toute la série.', data: { field: 'inviteeIds' } })
     }
 
+    if (body.groupId) await assertCanUseGroup(tx, body.groupId, user.id, role)
     const when = body.scheduledAt ? new Date(body.scheduledAt) : null
     if (when && when.getTime() < Date.now() - 5 * 60_000) throw createError({ statusCode: 400, message: 'La date de la réunion est déjà passée.', data: { field: 'scheduledAt' } })
     const moved = !!when && when.getTime() !== new Date(c.scheduled_at).getTime()
@@ -42,7 +46,8 @@ export default defineEventHandler(async (event) => {
     const [u] = await tx`
       UPDATE calls SET title = ${body.title ?? c.title}, description = ${body.description === undefined ? c.description : (body.description || null)},
              scheduled_at = ${when ?? c.scheduled_at}, duration_min = ${body.durationMin ?? c.duration_min},
-             reminder_sent_at = ${moved ? null : c.reminder_sent_at}, series_detached = ${detached}
+             reminder_sent_at = ${moved ? null : c.reminder_sent_at}, series_detached = ${detached},
+             group_id = ${body.groupId === undefined ? c.group_id : body.groupId}
        WHERE id = ${callId} RETURNING *`
 
     const changed = moved || changedFields
