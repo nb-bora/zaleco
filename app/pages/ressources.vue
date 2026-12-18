@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiChartBoxOutline, mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify } from '@mdi/js'
+import { mdiChartBoxOutline, mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify, mdiAccountGroupOutline, mdiLightningBoltOutline, mdiCheckCircleOutline, mdiAccountCheckOutline, mdiInformationOutline, mdiFlashOutline, mdiStairs, mdiTagOutline, mdiPuzzleOutline, mdiCalendarMonthOutline, mdiVideoOutline, mdiPhoneOutline, mdiMonitor, mdiPresentation, mdiWheelchairAccessibility, mdiProjector, mdiDotsVertical, mdiViewGridOutline, mdiFormatListBulleted, mdiFilterRemoveOutline, mdiMapMarkerOutline, mdiMicrophoneOutline, mdiWifi } from '@mdi/js'
 import { AUTO_ACCEPT_LABEL, SHARE_LEVEL_LABEL, type AutoAccept, type ShareLevel } from '../../shared/utils/bookings'
 import { CATEGORY_LABEL, FEATURE_KIND_LABEL, RESOURCE_LIMITS, type FeatureKind, type ResourceCategory } from '../../shared/utils/resources'
 
@@ -137,7 +137,56 @@ const insightsCsvUrl = computed(() => `${base.value}/resources/insights?from=${r
 watch(tab, (t) => { if (t === 'insights') loadInsights() })
 watch(() => [range.from, range.to], () => { if (tab.value === 'insights') loadInsights() })
 const policyShort: Record<AutoAccept, string> = { conflict_free: 'Automatique', all: 'Tout accepté', manual: 'Sur approbation' }
-watch(orgId, loadAll, { immediate: true })
+const policyIcon: Record<AutoAccept, string> = { conflict_free: mdiLightningBoltOutline, all: mdiCheckCircleOutline, manual: mdiAccountCheckOutline }
+const roomIcon: Record<ResourceCategory, string> = { conference_room: mdiDoorOpen, other: mdiToolboxOutline }
+
+// ------------------------------------------------------------ présentation du catalogue
+const view = ref<'grid' | 'list'>('grid')
+onMounted(() => { const v = localStorage.getItem('zk-res-view'); if (v === 'list' || v === 'grid') view.value = v })
+watch(view, v => localStorage.setItem('zk-res-view', v))
+// Équipement → icône (par type, sinon d'après le nom).
+function featureIcon(x: { name: string, kind: FeatureKind }) {
+  const n = x.name.toLowerCase()
+  if (x.kind === 'videoconference' || /visio|vid[ée]o|zoom|teams|meet/.test(n)) return mdiVideoOutline
+  if (x.kind === 'telephony' || /t[ée]l[ée]ph|phone|audio/.test(n)) return mdiPhoneOutline
+  if (/[ée]cran|screen|tv|moniteur/.test(n)) return mdiMonitor
+  if (/tableau|white|paper/.test(n)) return mdiPresentation
+  if (/pmr|accessib|handi/.test(n)) return mdiWheelchairAccessibility
+  if (/projec/.test(n)) return mdiProjector
+  if (/micro|sono/.test(n)) return mdiMicrophoneOutline
+  if (/wifi|r[ée]seau/.test(n)) return mdiWifi
+  return mdiPuzzleOutline
+}
+const MAX_FEATURES = 4
+// Disponibilité à l'instant : une ressource avec une réservation acceptée ou demandée en ce moment est « occupée ».
+const busyNow = ref<Set<string>>(new Set())
+async function loadBusyNow() {
+  if (!orgId.value) return
+  const r = await api<{ busy: string[] }>(`${base.value}/resources/availability`, { query: { start: new Date().toISOString(), durationMin: 5 } }).catch(() => null)
+  if (r) busyNow.value = new Set(r.busy)
+}
+let busyTimer: ReturnType<typeof setInterval>
+onMounted(() => { busyTimer = setInterval(loadBusyNow, 60_000) })
+onBeforeUnmount(() => clearInterval(busyTimer))
+const onlyFree = ref(false)
+const shown = computed(() => (onlyFree.value ? resources.value.filter(r => !busyNow.value.has(r.id)) : resources.value))
+// Regroupement par bâtiment quand le résultat en couvre plusieurs.
+const grouped = computed(() => {
+  const map = new Map<string, { building: Building | undefined, items: Resource[] }>()
+  for (const r of shown.value) {
+    const g = map.get(r.buildingId) ?? { building: buildings.value.find(b => b.id === r.buildingId), items: [] }
+    g.items.push(r); map.set(r.buildingId, g)
+  }
+  return [...map.values()].sort((a, b) => (a.building?.name ?? a.building?.code ?? '').localeCompare(b.building?.name ?? b.building?.code ?? ''))
+})
+const filtersActive = computed(() => !!(f.q || f.buildingId || f.floor || f.minCapacity || f.category || f.features.length || onlyFree.value))
+function resetFilters() { Object.assign(f, { q: '', buildingId: null, floor: null, minCapacity: null, category: null, features: [] }); onlyFree.value = false }
+function toggleFeature(id: string) { f.features = f.features.includes(id) ? f.features.filter(x => x !== id) : [...f.features, id] }
+const buildingLabel = (b?: Building) => (b ? (b.name ? `${b.name}` : b.code) : '')
+const buildingPlace = (b?: Building) => [b?.locality, b?.country].filter(Boolean).join(', ')
+const floorLabel = (n: string) => (/^-?\d+$/.test(n.trim()) ? (n.trim() === '0' ? 'Rez-de-chaussée' : `Étage ${n.trim()}`) : n)
+const counts = computed(() => ({ rooms: resources.value.length, buildings: buildings.value.length, pending: pending.value.length }))
+watch(orgId, async () => { await loadAll(); loadBusyNow() }, { immediate: true })
 let t: ReturnType<typeof setTimeout>
 watch(f, () => { clearTimeout(t); t = setTimeout(() => loadResources().catch(e => notify(errorMessage(e), 'error')), 250) }, { deep: true })
 watch(() => f.buildingId, () => { f.floor = null })
@@ -265,15 +314,35 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
 <template>
   <div class="zk-res">
     <header class="zk-res__head">
-      <div>
-        <h1 class="text-h5 font-weight-bold">Salles et ressources</h1>
-        <p class="text-body-2 text-medium-emphasis mt-1">Bâtiments, équipements et salles de l'organisation. Les ressources se réservent depuis une réunion.</p>
+      <div class="zk-res__title">
+        <div class="zk-res__badge" aria-hidden="true"><v-icon :icon="mdiDomain" size="24" /></div>
+        <div class="min-w-0">
+          <h1 class="zk-res__h1">Salles et ressources</h1>
+          <p class="zk-res__lead">Réservez une salle ou un équipement depuis n'importe quelle réunion.</p>
+          <dl class="zk-res__stats" aria-label="Récapitulatif">
+            <div><dd class="zk-tabular">{{ counts.rooms }}</dd><dt>ressource{{ counts.rooms > 1 ? 's' : '' }}</dt></div>
+            <div><dd class="zk-tabular">{{ counts.buildings }}</dd><dt>bâtiment{{ counts.buildings > 1 ? 's' : '' }}</dt></div>
+            <div v-if="counts.pending" class="is-alert"><button type="button" class="zk-res__pendlink" @click="tab = 'requests'"><dd class="zk-tabular">{{ counts.pending }}</dd><dt>demande{{ counts.pending > 1 ? 's' : '' }} à traiter</dt></button></div>
+          </dl>
+        </div>
+      </div>
+      <div v-if="admin" class="zk-res__cta">
+        <v-btn color="primary" rounded="lg" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
+        <v-menu location="bottom end">
+          <template #activator="{ props: mp }">
+            <v-btn v-bind="mp" variant="outlined" rounded="lg" :icon="mdiDotsVertical" aria-label="Importer ou exporter" />
+          </template>
+          <v-list density="comfortable" min-width="220">
+            <v-list-item :prepend-icon="mdiUpload" title="Importer un CSV" @click="pickFile('resources')" />
+            <v-list-item :prepend-icon="mdiDownload" title="Exporter en CSV" :href="exportUrl('resources')" download />
+          </v-list>
+        </v-menu>
       </div>
     </header>
 
     <v-alert v-if="!admin" type="info" variant="tonal" class="mb-4" density="comfortable">Vous consultez le catalogue. Seuls les propriétaires et administrateurs peuvent le modifier.</v-alert>
 
-    <v-tabs v-model="tab" color="primary" class="mb-4">
+    <v-tabs v-model="tab" color="primary" class="zk-res__tabs" hide-slider>
       <v-tab value="resources"><v-icon :icon="mdiDoorOpen" start />Ressources ({{ resources.length }})</v-tab>
       <v-tab value="buildings"><v-icon :icon="mdiDomain" start />Bâtiments ({{ buildings.length }})</v-tab>
       <v-tab value="features"><v-icon :icon="mdiToolboxOutline" start />Équipements ({{ features.length }})</v-tab>
@@ -285,53 +354,129 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
 
     <!-- Ressources -->
     <section v-show="tab === 'resources'">
-      <div class="zk-res__bar">
-        <v-text-field v-model="f.q" :prepend-inner-icon="mdiMagnify" label="Rechercher" density="compact" hide-details variant="outlined" clearable style="min-width:200px;max-width:280px" />
-        <v-select v-model="f.buildingId" :items="buildingItems" label="Bâtiment" density="compact" hide-details variant="outlined" clearable style="max-width:220px" />
-        <v-select v-model="f.floor" :items="floorItems" label="Étage" density="compact" hide-details variant="outlined" clearable style="max-width:140px" />
-        <v-text-field v-model.number="f.minCapacity" type="number" min="1" label="Capacité min." density="compact" hide-details variant="outlined" clearable style="max-width:140px" />
-        <v-select v-model="f.category" :items="catItems" label="Catégorie" density="compact" hide-details variant="outlined" clearable style="max-width:190px" />
-        <v-select v-model="f.features" :items="featureItems" label="Équipements" density="compact" hide-details variant="outlined" multiple chips closable-chips clearable style="min-width:200px;max-width:320px" />
-      </div>
-      <v-card v-if="admin" variant="tonal" class="mb-4 pa-3" data-test="org-settings">
-        <div class="text-subtitle-2 mb-1">Automatisations des salles</div>
-        <v-switch v-model="orgSet.autoreplace" color="primary" density="compact" hide-details label="Remplacer une salle refusée pour conflit par une salle équivalente (même bâtiment, mêmes équipements audio/vidéo)" @update:model-value="saveOrgSettings" />
-        <v-switch v-model="orgSet.releaseUnused" color="primary" density="compact" hide-details label="Libérer automatiquement les salles dont tous les invités ont décliné" data-test="switch-release" @update:model-value="saveOrgSettings" />
+      <v-card v-if="admin" flat class="zk-res__auto" data-test="org-settings">
+        <div class="zk-res__auto-head"><v-icon :icon="mdiFlashOutline" size="18" /><span>Automatisations</span></div>
+        <div class="zk-res__auto-sw">
+          <v-switch v-model="orgSet.autoreplace" color="primary" density="compact" hide-details label="Remplacer une salle refusée par une salle équivalente" @update:model-value="saveOrgSettings" />
+          <v-switch v-model="orgSet.releaseUnused" color="primary" density="compact" hide-details label="Libérer les salles dont tous les invités ont décliné" data-test="switch-release" @update:model-value="saveOrgSettings" />
+        </div>
       </v-card>
-      <div v-if="admin" class="zk-res__actions">
-        <v-btn color="primary" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
-        <v-btn variant="tonal" :prepend-icon="mdiUpload" @click="pickFile('resources')">Importer un CSV</v-btn>
-        <v-btn variant="tonal" :prepend-icon="mdiDownload" :href="exportUrl('resources')" download>Exporter</v-btn>
-        <span v-if="!buildings.length" class="text-caption text-medium-emphasis">Créez d'abord un bâtiment.</span>
-      </div>
-      <v-progress-linear v-if="loading" indeterminate class="mb-2" />
-      <EmptyState v-else-if="!resources.length" :icon="mdiDoorOpen" title="Aucune ressource" :text="buildings.length ? 'Aucune ressource ne correspond à ces critères.' : 'Créez un bâtiment, puis ajoutez vos salles.'" />
-      <v-table v-else density="comfortable" class="zk-res__table">
-        <thead><tr><th>Nom</th><th>Bâtiment · étage</th><th>Capacité</th><th>Équipements</th><th>Réservation</th><th /></tr></thead>
-        <tbody>
-          <tr v-for="r in resources" :key="r.id" data-test="resource-row">
-            <td>
-              <div class="font-weight-medium">{{ r.name }}</div>
-              <div class="text-caption text-medium-emphasis">{{ r.autoName }}</div>
-              <div v-if="r.userDescription" class="text-caption">{{ r.userDescription }}</div>
-            </td>
-            <td>{{ r.buildingCode }} · {{ r.floorName }}<span v-if="r.floorSection"> · {{ r.floorSection }}</span></td>
-            <td>{{ r.capacity }}</td>
-            <td><v-chip v-for="x in r.features" :key="x.id" size="x-small" class="mr-1 mb-1">{{ x.name }}</v-chip><v-chip v-if="r.category === 'other'" size="x-small" variant="outlined">{{ r.resourceType || 'Autre' }}</v-chip></td>
-            <td><v-chip size="x-small" variant="tonal" :color="r.autoAccept === 'manual' ? 'warning' : undefined">{{ policyShort[r.autoAccept] }}</v-chip><div v-if="r.managers.length" class="text-caption text-medium-emphasis">Gère : {{ r.managers.map(m => m.displayName).join(', ') }}</div></td>
-            <td class="text-right text-no-wrap">
-              <v-btn :icon="mdiCalendarClock" size="small" variant="text" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)" />
-              <template v-if="admin">
-              <v-btn :icon="mdiCogOutline" size="small" variant="text" :aria-label="`Règles de réservation de ${r.name}`" data-test="resource-settings" @click="openSettings(r)" />
-              <v-btn :icon="mdiPencilOutline" size="small" variant="text" :aria-label="`Modifier ${r.name}`" @click="openResource(r)" />
-              <v-btn :icon="mdiTrashCanOutline" size="small" variant="text" color="error" :aria-label="`Supprimer ${r.name}`" @click="del = { kind: 'resources', id: r.id, label: r.name, warn: 'Définitif : la ressource disparaît du catalogue. Ses réservations à venir sont refusées (les organisateurs sont prévenus) ; les réunions passées gardent son nom.' }" />
-              </template>
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
-    </section>
 
+      <div class="zk-res__toolbar" role="search">
+        <div class="zk-res__row">
+          <v-text-field v-model="f.q" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une salle, un équipement…" aria-label="Rechercher" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__search" />
+          <v-select v-model="f.buildingId" :items="buildingItems" :prepend-inner-icon="mdiDomain" placeholder="Bâtiment" aria-label="Bâtiment" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__sel" />
+          <v-select v-model="f.floor" :items="floorItems" :prepend-inner-icon="mdiStairs" placeholder="Étage" aria-label="Étage" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__sel zk-res__sel--sm" />
+          <v-text-field v-model.number="f.minCapacity" type="number" min="1" :prepend-inner-icon="mdiAccountGroupOutline" placeholder="Places ≥" aria-label="Capacité minimale" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__sel zk-res__sel--sm" />
+          <v-btn-toggle v-model="view" mandatory density="comfortable" variant="outlined" divided rounded="lg" class="zk-res__view" color="primary">
+            <v-btn value="grid" :icon="mdiViewGridOutline" aria-label="Vue en cartes" />
+            <v-btn value="list" :icon="mdiFormatListBulleted" aria-label="Vue en liste" />
+          </v-btn-toggle>
+        </div>
+        <div class="zk-res__chips" role="group" aria-label="Filtres rapides">
+          <v-chip :variant="onlyFree ? 'flat' : 'outlined'" :color="onlyFree ? 'success' : undefined" size="small" data-test="chip-free" @click="onlyFree = !onlyFree"><span class="zk-dot is-free" />Libre maintenant</v-chip>
+          <v-chip :variant="f.category === 'conference_room' ? 'flat' : 'outlined'" :color="f.category === 'conference_room' ? 'primary' : undefined" size="small" @click="f.category = f.category === 'conference_room' ? null : 'conference_room'"><v-icon :icon="mdiDoorOpen" start size="14" />Salles</v-chip>
+          <v-chip :variant="f.category === 'other' ? 'flat' : 'outlined'" :color="f.category === 'other' ? 'primary' : undefined" size="small" @click="f.category = f.category === 'other' ? null : 'other'"><v-icon :icon="mdiToolboxOutline" start size="14" />Autres</v-chip>
+          <span v-if="features.length" class="zk-res__sep" aria-hidden="true" />
+          <v-chip v-for="x in features" :key="x.id" :variant="f.features.includes(x.id) ? 'flat' : 'outlined'" :color="f.features.includes(x.id) ? 'primary' : undefined" size="small" @click="toggleFeature(x.id)"><v-icon :icon="featureIcon(x)" start size="14" />{{ x.name }}</v-chip>
+          <v-spacer />
+          <span class="zk-res__count" aria-live="polite">{{ shown.length }} résultat{{ shown.length > 1 ? 's' : '' }}</span>
+          <v-btn v-if="filtersActive" size="small" variant="text" :prepend-icon="mdiFilterRemoveOutline" @click="resetFilters">Réinitialiser</v-btn>
+        </div>
+      </div>
+
+      <div v-if="loading" class="zk-res__grid" aria-busy="true"><v-skeleton-loader v-for="i in 6" :key="i" type="article" class="zk-room zk-room--sk" /></div>
+      <div v-else-if="!shown.length" class="zk-res__empty" data-test="empty-resources">
+        <svg class="zk-res__art" viewBox="0 0 200 140" aria-hidden="true">
+          <ellipse cx="100" cy="128" rx="78" ry="8" fill="rgba(11,110,79,.12)" />
+          <path d="M56 30h88l-6-16H62z" fill="#0B6E4F" />
+          <rect x="62" y="30" width="76" height="98" rx="6" fill="#fff" stroke="#0B6E4F" stroke-width="2" />
+          <g fill="#BFE8D6">
+            <rect x="72" y="44" width="12" height="12" rx="2" /><rect x="94" y="44" width="12" height="12" rx="2" /><rect x="116" y="44" width="12" height="12" rx="2" />
+            <rect x="72" y="66" width="12" height="12" rx="2" /><rect x="94" y="66" width="12" height="12" rx="2" /><rect x="116" y="66" width="12" height="12" rx="2" />
+            <rect x="72" y="88" width="12" height="12" rx="2" /><rect x="116" y="88" width="12" height="12" rx="2" />
+          </g>
+          <rect x="91" y="104" width="18" height="24" rx="2" fill="#0B6E4F" opacity=".85" />
+          <circle cx="150" cy="108" r="15" fill="#0B6E4F" />
+          <path d="M150 101v14M143 108h14" stroke="#fff" stroke-width="3" stroke-linecap="round" />
+        </svg>
+        <h2 class="zk-res__empty-title">{{ filtersActive ? 'Aucun résultat' : 'Aucune ressource' }}</h2>
+        <p class="zk-res__empty-text">{{ filtersActive ? 'Aucune ressource ne correspond à ces critères.' : buildings.length ? 'Ajoutez vos salles et équipements pour les rendre réservables.' : 'Créez un bâtiment, puis ajoutez vos salles.' }}</p>
+        <v-btn v-if="filtersActive" variant="tonal" rounded="lg" :prepend-icon="mdiFilterRemoveOutline" @click="resetFilters">Réinitialiser les filtres</v-btn>
+        <v-btn v-else-if="admin && buildings.length" color="primary" rounded="lg" :prepend-icon="mdiPlus" @click="openResource()">Ajouter une ressource</v-btn>
+        <v-btn v-else-if="admin" color="primary" rounded="lg" :prepend-icon="mdiDomain" @click="tab = 'buildings'; openBuilding()">Créer un bâtiment</v-btn>
+      </div>
+
+      <template v-else>
+        <section v-for="g in grouped" :key="g.building?.id ?? 'x'" class="zk-res__group">
+          <h2 v-if="grouped.length > 1 || view === 'list'" class="zk-res__ghead">
+            <v-icon :icon="mdiDomain" size="18" /><span class="zk-res__gname">{{ buildingLabel(g.building) }}</span>
+            <span v-if="buildingPlace(g.building)" class="zk-res__gplace"><v-icon :icon="mdiMapMarkerOutline" size="14" /> {{ buildingPlace(g.building) }}</span>
+            <span class="zk-res__gcount">{{ g.items.length }}</span>
+          </h2>
+
+          <div v-if="view === 'grid'" class="zk-res__grid">
+            <article v-for="r in g.items" :key="r.id" class="zk-room" data-test="resource-row">
+              <header class="zk-room__head">
+                <div class="zk-room__icon" :class="{ 'is-other': r.category === 'other' }" aria-hidden="true"><v-icon :icon="roomIcon[r.category]" /></div>
+                <div class="min-w-0 flex-1-1">
+                  <h3 class="zk-room__name" :title="r.autoName">{{ r.name }}</h3>
+                  <p class="zk-room__where"><v-icon :icon="mdiMapMarkerOutline" size="14" /> {{ r.buildingCode }} · {{ floorLabel(r.floorName) }}<template v-if="r.floorSection"> · {{ r.floorSection }}</template></p>
+                </div>
+                <span class="zk-room__status" :class="busyNow.has(r.id) ? 'is-busy' : 'is-free'" :title="busyNow.has(r.id) ? 'Réservée en ce moment' : 'Aucune réservation en ce moment'"><span class="zk-dot" :class="busyNow.has(r.id) ? 'is-busy' : 'is-free'" />{{ busyNow.has(r.id) ? 'Occupée' : 'Libre' }}</span>
+              </header>
+              <p v-if="r.userDescription" class="zk-room__desc">{{ r.userDescription }}</p>
+              <div class="zk-room__facts">
+                <span class="zk-room__cap"><v-icon :icon="mdiAccountGroupOutline" size="16" /><strong class="zk-tabular">{{ r.capacity }}</strong> place{{ r.capacity > 1 ? 's' : '' }}</span>
+                <span class="zk-room__pol" :class="{ 'is-warn': r.autoAccept === 'manual' }"><v-icon :icon="policyIcon[r.autoAccept]" size="15" />{{ policyShort[r.autoAccept] }}</span>
+                <span v-if="r.category === 'other'" class="zk-room__pol">{{ r.resourceType || 'Autre' }}</span>
+              </div>
+              <ul v-if="r.features.length" class="zk-room__feats" aria-label="Équipements">
+                <li v-for="x in r.features.slice(0, MAX_FEATURES)" :key="x.id"><v-icon :icon="featureIcon(x)" size="14" />{{ x.name }}</li>
+                <li v-if="r.features.length > MAX_FEATURES" class="is-more" :title="r.features.slice(MAX_FEATURES).map(x => x.name).join(', ')">+{{ r.features.length - MAX_FEATURES }}</li>
+              </ul>
+              <p v-if="r.managers.length" class="zk-room__managers"><v-icon :icon="mdiAccountCheckOutline" size="14" /> {{ r.managers.map(m => m.displayName).join(', ') }}</p>
+              <footer class="zk-room__foot">
+                <v-btn size="small" variant="tonal" color="primary" rounded="lg" :prepend-icon="mdiCalendarMonthOutline" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)">Planning</v-btn>
+                <v-menu v-if="admin" location="bottom end">
+                  <template #activator="{ props: mp }"><v-btn v-bind="mp" :icon="mdiDotsVertical" size="small" variant="text" :aria-label="`Actions pour ${r.name}`" data-test="resource-menu" /></template>
+                  <v-list density="compact" min-width="210">
+                    <v-list-item :prepend-icon="mdiCogOutline" title="Règles de réservation" data-test="resource-settings" @click="openSettings(r)" />
+                    <v-list-item :prepend-icon="mdiPencilOutline" title="Modifier" @click="openResource(r)" />
+                    <v-list-item :prepend-icon="mdiTrashCanOutline" title="Supprimer" base-color="error" @click="del = { kind: 'resources', id: r.id, label: r.name, warn: 'Définitif : la ressource disparaît du catalogue. Ses réservations à venir sont refusées.' }" />
+                  </v-list>
+                </v-menu>
+              </footer>
+            </article>
+          </div>
+
+          <v-table v-else class="zk-res__table zk-res__list" density="comfortable">
+            <thead><tr><th>Nom</th><th>Emplacement</th><th class="text-right">Places</th><th>Équipements</th><th>Réservation</th><th>État</th><th class="text-right"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              <tr v-for="r in g.items" :key="r.id" data-test="resource-row">
+                <td><div class="font-weight-medium">{{ r.name }}</div><div v-if="r.userDescription" class="zk-res__cell-sub">{{ r.userDescription }}</div></td>
+                <td class="text-no-wrap">{{ floorLabel(r.floorName) }}<template v-if="r.floorSection"> · {{ r.floorSection }}</template></td>
+                <td class="text-right zk-tabular">{{ r.capacity }}</td>
+                <td><span v-for="x in r.features" :key="x.id" class="zk-res__lf" :title="x.name"><v-icon :icon="featureIcon(x)" size="16" /></span><span v-if="!r.features.length" class="zk-res__cell-sub">—</span></td>
+                <td class="text-no-wrap"><span class="zk-room__pol" :class="{ 'is-warn': r.autoAccept === 'manual' }"><v-icon :icon="policyIcon[r.autoAccept]" size="15" />{{ policyShort[r.autoAccept] }}</span></td>
+                <td class="text-no-wrap"><span class="zk-room__status" :class="busyNow.has(r.id) ? 'is-busy' : 'is-free'"><span class="zk-dot" :class="busyNow.has(r.id) ? 'is-busy' : 'is-free'" />{{ busyNow.has(r.id) ? 'Occupée' : 'Libre' }}</span></td>
+                <td class="text-right text-no-wrap">
+                  <v-btn size="small" variant="text" color="primary" :icon="mdiCalendarMonthOutline" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)" />
+                  <v-menu v-if="admin" location="bottom end">
+                    <template #activator="{ props: mp }"><v-btn v-bind="mp" :icon="mdiDotsVertical" size="small" variant="text" :aria-label="`Actions pour ${r.name}`" /></template>
+                    <v-list density="compact" min-width="210">
+                      <v-list-item :prepend-icon="mdiCogOutline" title="Règles de réservation" @click="openSettings(r)" />
+                      <v-list-item :prepend-icon="mdiPencilOutline" title="Modifier" @click="openResource(r)" />
+                      <v-list-item :prepend-icon="mdiTrashCanOutline" title="Supprimer" base-color="error" @click="del = { kind: 'resources', id: r.id, label: r.name, warn: 'Définitif : la ressource disparaît du catalogue. Ses réservations à venir sont refusées.' }" />
+                    </v-list>
+                  </v-menu>
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
+        </section>
+      </template>
+    </section>
     <!-- Bâtiments -->
     <section v-show="tab === 'buildings'">
       <div v-if="admin" class="zk-res__actions">
@@ -568,12 +713,128 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
 </template>
 
 <style scoped lang="scss">
-.zk-res {
-  max-width: 1120px; margin: 0 auto; padding: clamp(20px, 4vw, 40px) clamp(16px, 4vw, 40px) 96px;
-  &__head { margin-bottom: 20px; }
-  &__bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-  &__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
-  &__plan { list-style: none; padding: 0; margin: 0; li { padding: 8px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08); } }
-  &__table { border: 1px solid rgba(var(--v-theme-on-surface), 0.12); border-radius: 12px; }
+$line: rgba(var(--v-border-color), var(--v-border-opacity));
+$muted: rgba(var(--v-theme-on-surface), .62);
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.zk-dot {
+  width: 8px; height: 8px; flex: none; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: 1px;
+  &.is-free { background: rgb(var(--v-theme-success)); box-shadow: 0 0 0 3px rgba(var(--v-theme-success), .18); }
+  &.is-busy { background: rgb(var(--v-theme-error)); box-shadow: 0 0 0 3px rgba(var(--v-theme-error), .16); }
 }
+
+.zk-res {
+  max-width: 1240px; margin: 0 auto; padding: clamp(20px, 4vw, 40px) clamp(16px, 4vw, 40px) 96px;
+
+  &__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
+  &__title { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+  &__badge {
+    width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #fff; margin-top: 2px;
+    background: linear-gradient(135deg, rgb(var(--v-theme-primary)), rgba(var(--v-theme-primary), .78));
+    box-shadow: 0 8px 20px rgba(var(--v-theme-primary), .25);
+  }
+  &__h1 { font-size: clamp(1.45rem, 2.4vw, 1.8rem); font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
+  &__lead { margin: 4px 0 0; font-size: .95rem; color: $muted; }
+  &__stats {
+    display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; padding: 0;
+    > div { display: flex; align-items: baseline; gap: 5px; font-size: .88rem; color: $muted; }
+    dd { margin: 0; font-weight: 700; font-size: 1rem; color: rgb(var(--v-theme-on-surface)); order: 0; }
+    dt { order: 1; }
+    .is-alert { dd, dt { color: rgb(var(--v-theme-warning)); font-weight: 600; } }
+  }
+  &__pendlink {
+    display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 10px; border-radius: 999px; font: inherit; cursor: pointer; border: 0;
+    background: rgba(var(--v-theme-warning), .14); color: inherit; transition: background-color .15s;
+    &:hover { background: rgba(var(--v-theme-warning), .24); }
+    &:focus-visible { outline: 2px solid rgb(var(--v-theme-warning)); outline-offset: 2px; }
+  }
+  &__cta { display: flex; gap: 8px; align-items: center; }
+
+  &__tabs {
+    margin-bottom: 20px; border-bottom: 1px solid $line;
+    :deep(.v-tab) { min-height: 40px; margin: 0 4px 8px 0; padding: 0 14px; border-radius: 10px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+    :deep(.v-tab--selected) { background: rgba(var(--v-theme-primary), .1); color: rgb(var(--v-theme-primary)); font-weight: 600; }
+  }
+
+  &__auto {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 8px 16px; margin-bottom: 16px; border-radius: 12px !important;
+    background: rgba(var(--v-theme-primary), .05); border: 1px solid rgba(var(--v-theme-primary), .16);
+  }
+  &__auto-head { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 600; color: rgb(var(--v-theme-primary)); }
+  &__auto-sw { display: flex; flex-wrap: wrap; gap: 0 20px; :deep(.v-label) { font-size: .88rem; opacity: .85; } }
+
+  &__toolbar { position: sticky; top: 0; z-index: 5; margin: 0 -8px 16px; padding: 8px; background: rgb(var(--v-theme-background)); }
+  &__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  &__search { flex: 1 1 280px; min-width: 220px; }
+  &__sel { flex: 0 1 190px; min-width: 150px; &--sm { flex-basis: 150px; min-width: 140px; } }
+  &__view { flex: none; height: 48px; :deep(.v-btn) { height: 100% !important; } }
+  &__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding: 0 2px; }
+  &__sep { width: 1px; height: 18px; background: $line; margin: 0 4px; }
+  &__count { font-size: .82rem; color: $muted; }
+
+  &__group { margin-bottom: 28px; }
+  &__ghead {
+    display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: .95rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .85);
+    padding-bottom: 8px; border-bottom: 1px solid $line;
+  }
+  &__gplace { display: inline-flex; align-items: center; gap: 2px; font-weight: 400; font-size: .82rem; color: $muted; }
+  &__gcount { margin-left: auto; min-width: 24px; padding: 1px 8px; text-align: center; border-radius: 999px; font-size: .75rem; font-weight: 600; background: rgba(var(--v-theme-on-surface), .07); }
+
+  &__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
+  &__bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  &__hint { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: $muted; }
+  &__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+
+  &__empty { text-align: center; padding: 44px 24px; border-radius: 20px; border: 1px dashed rgba(var(--v-theme-primary), .35); background: rgba(var(--v-theme-primary), .03); }
+  &__art { display: block; width: 180px; max-width: 70%; height: auto; margin: 0 auto 8px; }
+  &__empty-title { font-size: 1.15rem; font-weight: 600; margin: 0; }
+  &__empty-text { max-width: 380px; margin: 6px auto 18px; color: $muted; }
+
+  &__table {
+    border-radius: 14px; overflow: hidden; border: 1px solid $line; background: rgb(var(--v-theme-surface));
+    :deep(th) { font-size: .72rem !important; text-transform: uppercase; letter-spacing: .05em; color: $muted !important; background: rgba(var(--v-theme-on-surface), .03); }
+    :deep(tbody tr:hover) { background: rgba(var(--v-theme-primary), .04); }
+  }
+  &__cell-sub { font-size: .8rem; color: $muted; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__lf { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 4px; border-radius: 8px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .09); }
+  &__plan { list-style: none; padding: 0; margin: 0; li { padding: 8px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08); } }
+}
+
+.zk-room {
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px;
+  background: rgb(var(--v-theme-surface)); border: 1px solid $line;
+  transition: box-shadow .18s, border-color .18s, transform .18s;
+  &:hover, &:focus-within { box-shadow: var(--zk-shadow-2); border-color: rgba(var(--v-theme-primary), .35); transform: translateY(-1px); }
+  &--sk { padding: 0; overflow: hidden; }
+  &__head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+  &__icon {
+    width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .11);
+    &.is-other { color: rgb(var(--v-theme-secondary)); background: rgba(var(--v-theme-secondary), .14); }
+  }
+  &__name { margin: 0; font-size: 1.02rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__where { display: flex; align-items: center; gap: 3px; margin: 2px 0 0; font-size: .82rem; color: $muted; }
+  &__managers { display: flex; align-items: center; gap: 4px; margin: 0; font-size: .8rem; color: $muted; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__status {
+    flex: none; display: inline-flex; align-items: center; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: .76rem; font-weight: 600;
+    &.is-free { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), .1); }
+    &.is-busy { color: rgb(var(--v-theme-error)); background: rgba(var(--v-theme-error), .09); }
+    .zk-dot { margin-right: 5px; }
+  }
+  &__desc { margin: 0; font-size: .88rem; line-height: 1.45; color: rgba(var(--v-theme-on-surface), .78); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  &__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  &__cap { display: inline-flex; align-items: center; gap: 5px; font-size: .88rem; strong { font-size: 1rem; } }
+  &__pol {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: .76rem; background: rgba(var(--v-theme-on-surface), .06);
+    &.is-warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
+  }
+  &__feats {
+    display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none;
+    li { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 8px; font-size: .78rem; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .08); }
+    .is-more { color: $muted; background: rgba(var(--v-theme-on-surface), .06); cursor: help; }
+  }
+  &__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid rgba(var(--v-border-color), .1); }
+}
+@media (prefers-reduced-motion: reduce) { .zk-room { transition: none; &:hover, &:focus-within { transform: none; } } }
+@media (max-width: 640px) { .zk-res__toolbar { position: static; } .zk-res__cta { width: 100%; > :first-child { flex: 1; } } }
 </style>
