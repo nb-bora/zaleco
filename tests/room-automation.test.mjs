@@ -73,7 +73,7 @@ describe('remplacement automatique d\'une salle refusée', () => {
   test('désactivé dans les réglages de l\'organisation : refus simple', async () => {
     assert.equal((await B.put(`/api/orgs/${w.org}/calendar-settings`, { releaseUnused: false, autoreplace: false })).status, 403)
     assert.equal((await w.A.put(`/api/orgs/${w.org}/calendar-settings`, { releaseUnused: false, autoreplace: false })).status, 200)
-    assert.deepEqual((await B.get(`/api/orgs/${w.org}/calendar-settings`)).body, { releaseUnused: false, autoreplace: false })
+    const cs = (await B.get(`/api/orgs/${w.org}/calendar-settings`)).body; assert.equal(cs.releaseUnused, false); assert.equal(cs.autoreplace, false)
     const a = await w.meet(B, { scheduledAt: at('03-04', 9), resourceIds: [R1.id] })
     const b = await w.meet(C, { scheduledAt: at('03-04', 9), resourceIds: [R1.id] })
     assert.equal(b.body.bookings[0].outcomes[0].status, 'declined'); assert.equal(b.body.bookings[0].outcomes[0].replacedBy, undefined)

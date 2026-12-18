@@ -35,8 +35,13 @@ export default defineEventHandler(async (event) => {
     return { call: c as unknown as MeetingRow, who, organizer }
   })
   mailNotices(event, notices)
-  if (out && 'series' in out) mailSeries(event, out.series, out.rows, out.organizer, out.who, 'occurrence', out.occurrence)
-  else if (out) mailInvitees(event, out.call, out.organizer, out.who, 'cancel')
+  if (out && 'series' in out) {
+    mailSeries(event, out.series, out.rows, out.organizer, out.who, 'occurrence', out.occurrence)
+    archiveSeries(event, orgId, out.series, out.rows, out.organizer, 'occurrence', out.occurrence)
+  } else if (out) {
+    mailInvitees(event, out.call, out.organizer, out.who, 'cancel')
+    archiveSingle(event, orgId, out.call, out.organizer, out.who, 'cancel')
+  }
   await closeRoom(callId)
   return { ok: true }
 })

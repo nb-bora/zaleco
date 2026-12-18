@@ -43,6 +43,8 @@ export default defineEventHandler(async (event) => {
   }
   if (body.recurrence && !scheduled) throw createError({ statusCode: 400, message: 'La récurrence exige une date de début.', data: { field: 'scheduledAt' } })
   const tz = user.timezone
+  const settings = scheduled ? await withOrg(orgId, tx => calendarSettings(tx)) : null
+  const durationMin = body.durationMin ?? settings?.defaultDurationMin ?? DEFAULT_DURATION_MIN
   const plan = body.recurrence && scheduled ? planSeries(body.recurrence, scheduled, tz) : null
   if (body.recurrence && (!plan || !plan.instants.length)) throw createError({ statusCode: 400, message: 'Aucune réunion ne tombe dans cette période.', data: { field: 'recurrence' } })
 
@@ -53,7 +55,7 @@ export default defineEventHandler(async (event) => {
       const ids = [...new Set((body.inviteeIds ?? []).map(s => s.toLowerCase()))].filter(id => id !== user.id)
       const out = await insertSeries(tx, {
         orgId, userId: user.id, plan, tz, title: body.title ?? null, description: body.description || null,
-        durationMin: body.durationMin ?? DEFAULT_DURATION_MIN, conversationId: body.conversationId ?? null, inviteeIds: ids,
+        durationMin, conversationId: body.conversationId ?? null, inviteeIds: ids,
         code: meetingCode,
       })
       const me = await personById(tx, user.id)
@@ -64,6 +66,7 @@ export default defineEventHandler(async (event) => {
     setResponseStatus(event, 201)
     const organizer = await personById(useDb() as any, user.id)
     mailNotices(event, notices)
+    archiveSeries(event, orgId, made.series, made.calls, organizer, 'new')
     mailSeries(event, made.series, made.calls, organizer, made.invited, 'new')
     const first = [...made.calls].sort((a, b) => new Date(a.original_start).getTime() - new Date(b.original_start).getTime())[0]
     return { ...toCall(first), existing: false, invited: made.invited.length, seriesId: made.series.id, occurrences: made.calls.length, bookings: made.booked }
@@ -81,7 +84,7 @@ export default defineEventHandler(async (event) => {
         const [r] = await tx.savepoint(sp => sp`
           INSERT INTO calls (org_id, code, title, conversation_id, created_by, scheduled_at, duration_min, description)
           VALUES (${orgId}, ${meetingCode()}, ${body.title ?? null}, ${body.conversationId ?? null}, ${user.id},
-                  ${scheduled}, ${scheduled ? (body.durationMin ?? DEFAULT_DURATION_MIN) : null}, ${scheduled ? (body.description || null) : null}) RETURNING *`)
+                  ${scheduled}, ${scheduled ? durationMin : null}, ${scheduled ? (body.description || null) : null}) RETURNING *`)
         let invited: Person[] = []
         if (scheduled) {
           const ids = [...new Set((body.inviteeIds ?? []).map(s => s.toLowerCase()))].filter(id => id !== user.id)
@@ -104,6 +107,7 @@ export default defineEventHandler(async (event) => {
   if (scheduled && !result.existing) {
     const organizer = await personById(useDb() as any, user.id)
     mailInvitees(event, result.call as unknown as MeetingRow, organizer, result.invited, 'new')
+    archiveSingle(event, orgId, result.call as unknown as MeetingRow, organizer, result.invited, 'new')
   }
   return { ...toCall(result.call), existing: result.existing, invited: result.invited.length, bookings: result.booked }
 })

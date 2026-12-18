@@ -6,7 +6,7 @@ import {
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
 import { DEFAULT_TIMEZONE, zonedParts, zonedToDate } from '../../shared/utils/timezone'
-import { addDays, monthCells, weekDays } from '../../shared/utils/calendar'
+import { addDays, monthCells, weekDays, weekdayIndex } from '../../shared/utils/calendar'
 
 useHead({ title: 'Réunions · ZALEKO' })
 
@@ -85,6 +85,19 @@ async function load() {
 }
 onMounted(() => { calAnchor.value = zonedParts(new Date(), tz.value).date })
 onMounted(load)
+// Temps passé en réunion cette semaine (personnel ; désactivable par l'organisation et par chacun).
+const insight = ref<{ hours: number, meetings: number } | null>(null)
+async function loadInsight() {
+  if (!orgId.value) return
+  const today = zonedParts(new Date(), tz.value).date
+  const monday = addDays(today, -weekdayIndex(today))
+  const r = await api<{ enabled: boolean, weeks?: { start: string, hours: number, meetings: number }[] }>(`/api/orgs/${orgId.value}/my-time`, {
+    query: { from: zonedToDate(monday, '00:00', tz.value).toISOString(), to: zonedToDate(addDays(monday, 7), '00:00', tz.value).toISOString() },
+  }).catch(() => null)
+  insight.value = r?.enabled ? { hours: r.weeks?.[0]?.hours ?? 0, meetings: r.weeks?.[0]?.meetings ?? 0 } : null
+}
+onMounted(loadInsight)
+watch(orgId, loadInsight)
 watch([tab, orgId], () => { if (tab.value !== 'calendar') load() })
 usePolling(() => { if (!dialog.value && !recDialog.value) return silent() }, 30_000)
 async function silent() {
@@ -164,6 +177,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
       <div>
         <h1>Réunions</h1>
         <p>Planifiez, invitez, rejoignez et retrouvez les enregistrements.</p>
+        <p v-if="insight" class="zk-meet__insight" data-test="time-insight">Cette semaine : {{ insight.hours }} h en réunion ({{ insight.meetings }} réunion{{ insight.meetings > 1 ? 's' : '' }}).</p>
       </div>
       <div class="zk-meet__actions">
         <v-btn variant="tonal" :prepend-icon="mdiVideoPlusOutline" :loading="meetings.starting.value" @click="meetings.start()">Réunion instantanée</v-btn>
@@ -298,6 +312,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
   &__time { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; small { opacity: 0.65; margin-top: 2px; } }
   &__main { min-width: 0; h3 { font-size: 1rem; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; } }
   &__desc { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.75; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  &__insight { margin: 2px 0 0; font-size: 0.82rem; opacity: 0.7; }
   &__meta { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; opacity: 0.65; span { display: inline-flex; align-items: center; gap: 4px; } }
   &__rsvp { margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; span { font-size: 0.8rem; opacity: 0.65; margin-right: 4px; } button { border: 1px solid rgba(var(--v-border-color), 0.3); background: transparent; border-radius: 16px; padding: 3px 12px; font-size: 0.8rem; cursor: pointer; color: inherit; &:hover:not(:disabled) { background: rgba(var(--v-theme-primary), 0.08); } &.on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); border-color: transparent; } } }
   &__side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

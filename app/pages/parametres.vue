@@ -3,8 +3,9 @@ import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
-  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy,
+  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock,
 } from '@mdi/js'
+import { AUTO_ADD_LABEL, BUFFER_LABEL, DURATION_CHOICES, SHARE_LABEL, type AgendaShare, type AutoAdd, type BufferMode } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
 
 useHead({ title: 'Paramètres · ZALEKO' })
@@ -21,6 +22,7 @@ const e2ee = useE2ee()
 
 const tabs = [
   { value: 'profil', label: 'Profil', icon: mdiAccountOutline },
+  { value: 'agenda', label: 'Agenda', icon: mdiCalendarClock },
   { value: 'securite', label: 'Appareils et sécurité', icon: mdiShieldLockOutline },
   { value: 'organisation', label: 'Organisation', icon: mdiDomain },
 ] as const
@@ -270,6 +272,36 @@ async function resendInvite(id: string) {
   }
 }
 
+// ---------------------------------------------------------------- agenda : préférences personnelles et réglages de l'organisation
+interface Prefs { margin: BufferMode, autoAdd: AutoAdd, shareLevel: AgendaShare, timeInsights: boolean, own: { margin: BufferMode | null, autoAdd: AutoAdd | null, shareLevel: AgendaShare | null, timeInsights: boolean | null } }
+interface OrgCal { defaultDurationMin: number, margin: BufferMode, autoAddDefault: AutoAdd, autoAddLocked: boolean, timeInsights: boolean, shareDefault: AgendaShare, archiveEmail: string | null, releaseUnused: boolean, autoreplace: boolean, me: Prefs }
+const cal = ref<OrgCal | null>(null)
+const calBusy = ref(false)
+const archiveDraft = ref('')
+const FOLLOW = '__org__'
+const optionList = <T extends string>(labels: Record<T, string>) => Object.entries(labels).map(([value, title]) => ({ value, title: title as string }))
+async function loadCal() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  try {
+    cal.value = await api<OrgCal>(`/api/orgs/${orgId}/calendar-settings`)
+    archiveDraft.value = cal.value.archiveEmail ?? ''
+  } catch (e) { notify(errorMessage(e), 'error') }
+}
+async function savePref(patch: Record<string, unknown>) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  calBusy.value = true
+  try { await api(`/api/orgs/${orgId}/calendar-prefs`, { method: 'PUT', body: patch }); await loadCal(); notify('Préférence enregistrée') } catch (e) { notify(errorMessage(e), 'error'); await loadCal() } finally { calBusy.value = false }
+}
+async function saveOrgCal(patch: Record<string, unknown>) {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  calBusy.value = true
+  try { await api(`/api/orgs/${orgId}/calendar-settings`, { method: 'PUT', body: patch }); await loadCal(); notify('Réglage enregistré') } catch (e) { notify(errorMessage(e), 'error'); await loadCal() } finally { calBusy.value = false }
+}
+watch(tab, (t) => { if (t === 'agenda') loadCal() }, { immediate: true })
+
 // Agenda en lecture seule : le lien complet n'est affiché qu'au moment où il est créé ou renouvelé.
 const feedActive = ref(false)
 const feedUrl = ref<string | null>(null)
@@ -352,6 +384,46 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
 
       <div class="zk-settings__content">
         <!-- PROFIL -->
+        <!-- AGENDA -->
+        <section v-if="tab === 'agenda'" class="zk-panel" data-test="agenda-panel">
+          <div v-if="!cal" class="zk-card zk-card__body"><v-progress-linear indeterminate /></div>
+          <template v-else>
+            <div class="zk-card zk-card__body mb-4">
+              <div class="zk-head">
+                <span class="zk-head__icon"><v-icon :icon="mdiCalendarClock" size="20" /></span>
+                <div>
+                  <h2 class="zk-head__title">Mes préférences d'agenda</h2>
+                  <p class="zk-muted text-body-2 mb-0">Elles s'appliquent à votre compte dans l'organisation « {{ session.currentOrg.value?.name }} ». « Comme l'organisation » suit son réglage.</p>
+                </div>
+              </div>
+              <v-select :model-value="cal.me.own.margin ?? FOLLOW" :items="[{ value: FOLLOW, title: `Comme l'organisation (${BUFFER_LABEL[cal.margin]})` }, ...optionList(BUFFER_LABEL)]" label="Marge entre les réunions" hint="Proposée à la planification, pour les réunions de 30 minutes ou plus." persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => savePref({ margin: v === FOLLOW ? null : v })" />
+              <v-select :model-value="cal.me.own.autoAdd ?? FOLLOW" :items="[{ value: FOLLOW, title: `Comme l'organisation (${AUTO_ADD_LABEL[cal.autoAddDefault]})` }, ...optionList(AUTO_ADD_LABEL).filter(o => !cal!.autoAddLocked || o.value !== 'all')]" label="Invitations dans mon agenda en lecture seule" :hint="cal.autoAddLocked ? 'Votre organisation impose de répondre avant qu\'une invitation apparaisse.' : 'Concerne le lien d\'abonnement (Google Agenda, Outlook…).'" persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => savePref({ autoAdd: v === FOLLOW ? null : v })" />
+              <v-select :model-value="cal.me.own.shareLevel ?? FOLLOW" :items="[{ value: FOLLOW, title: `Comme l'organisation (${SHARE_LABEL[cal.shareDefault]})` }, ...optionList(SHARE_LABEL)]" label="Partage de mon agenda avec les autres membres" hint="Les administrateurs voient toujours tout." persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => savePref({ shareLevel: v === FOLLOW ? null : v })" />
+              <v-switch :model-value="cal.me.timeInsights" :disabled="calBusy || !cal.timeInsights" color="primary" density="compact" hide-details label="Afficher mon temps passé en réunion" :messages="cal.timeInsights ? undefined : 'Désactivé par votre organisation.'" @update:model-value="v => savePref({ timeInsights: !!v })" />
+            </div>
+
+            <div v-if="session.canManage.value" class="zk-card zk-card__body" data-test="org-agenda">
+              <div class="zk-head">
+                <span class="zk-head__icon"><v-icon :icon="mdiDomain" size="20" /></span>
+                <div>
+                  <h2 class="zk-head__title">Agenda de l'organisation</h2>
+                  <p class="zk-muted text-body-2 mb-0">Réglages par défaut pour tous les membres. Chacun peut surcharger la marge, l'ajout des invitations et le partage.</p>
+                </div>
+              </div>
+              <v-select :model-value="cal.defaultDurationMin" :items="DURATION_CHOICES.map(d => ({ value: d, title: `${d} minutes` }))" label="Durée par défaut d'une réunion" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ defaultDurationMin: v })" />
+              <v-select :model-value="cal.margin" :items="optionList(BUFFER_LABEL)" label="Marge par défaut" hint="Commencer plus tard ou finir plus tôt, pour les réunions de 30 minutes ou plus : le temps de passer à la suivante." persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ margin: v })" />
+              <v-select :model-value="cal.autoAddDefault" :items="optionList(AUTO_ADD_LABEL)" label="Invitations dans l'agenda en lecture seule : par défaut" class="mb-1" :disabled="calBusy || cal.autoAddLocked" @update:model-value="v => saveOrgCal({ autoAddDefault: v })" />
+              <v-switch :model-value="cal.autoAddLocked" color="primary" density="compact" hide-details label="Imposer à tous de répondre avant l'ajout d'une invitation" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ autoAddLocked: !!v })" />
+              <v-select :model-value="cal.shareDefault" :items="optionList(SHARE_LABEL)" label="Partage de l'agenda : par défaut" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ shareDefault: v })" />
+              <v-switch :model-value="cal.timeInsights" color="primary" density="compact" hide-details label="Permettre à chacun de voir son temps passé en réunion" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ timeInsights: !!v })" />
+              <p class="text-subtitle-2 mb-1">Archivage</p>
+              <v-text-field v-model="archiveDraft" type="email" label="Adresse d'archivage" placeholder="archives@exemple.com" hint="Chaque création, modification ou annulation de réunion y est envoyée avec son invitation (.ics). Laissez vide pour désactiver." persistent-hint data-test="archive-email" />
+              <v-alert type="warning" variant="tonal" density="compact" class="text-body-2 my-3">Cette adresse reçoit le titre, la description, l'horaire, l'organisateur et les invités de toutes les réunions planifiées. Choisissez une boîte sûre.</v-alert>
+              <v-btn color="primary" variant="tonal" :loading="calBusy" :disabled="(archiveDraft.trim() || null) === cal.archiveEmail" data-test="save-archive" @click="saveOrgCal({ archiveEmail: archiveDraft.trim() || null })">Enregistrer l'adresse</v-btn>
+            </div>
+          </template>
+        </section>
+
         <section v-if="tab === 'profil'" class="zk-panel zk-card">
           <div class="zk-hero">
             <div class="zk-photo">

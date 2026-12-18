@@ -16,15 +16,19 @@ export default defineEventHandler(async (event) => {
   const events: IcsEvent[] = []
   for (const m of memberships) {
     const orgId = m.org_id as string
-    const rows = await withOrg(orgId, tx => tx`
+    const rows = await withOrg(orgId, async (tx) => {
+      // « Après ma réponse » : une invitation n'entre dans l'agenda qu'une fois acceptée (oui ou peut-être).
+      const afterResponse = (await userPrefs(tx, userId)).autoAdd === 'after_response'
+      return tx`
       SELECT c.id, c.code, c.title, c.description, c.scheduled_at, c.duration_min, u.display_name AS organizer_name, u.email AS organizer_email
         FROM calls c JOIN users u ON u.id = c.created_by
        WHERE c.scheduled_at IS NOT NULL AND c.cancelled_at IS NULL
          AND c.scheduled_at >= now() - interval '1 day' AND c.scheduled_at < now() + interval '366 days'
          AND (c.created_by = ${userId}
-              OR EXISTS (SELECT 1 FROM call_invitees i WHERE i.call_id = c.id AND i.user_id = ${userId})
+              OR EXISTS (SELECT 1 FROM call_invitees i WHERE i.call_id = c.id AND i.user_id = ${userId} AND (${!afterResponse}::boolean OR i.rsvp IN ('yes', 'maybe')))
               OR (c.conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.conversation_id AND cm.user_id = ${userId})))
-       ORDER BY c.scheduled_at`)
+       ORDER BY c.scheduled_at`
+    })
     for (const c of rows) {
       const start = new Date(c.scheduled_at as string)
       events.push({

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { mdiMagnify, mdiCalendarClock, mdiRepeat, mdiDoorOpen, mdiAlertOutline } from '@mdi/js'
 import { MAX_RESOURCES_PER_MEETING } from '../../shared/utils/bookings'
+import { BUFFER_LABEL, applyBuffer, type BufferMode } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf, zonedParts, zonedToDate } from '../../shared/utils/timezone'
 import { MAX_OCCURRENCES, recurrenceText, type Freq, type Rule } from '../../shared/utils/recurrence'
 import { addDays, weekdayIndex } from '../../shared/utils/calendar'
@@ -46,7 +47,20 @@ const endMode = ref<'count' | 'until'>('count')
 const count = ref(4)
 const until = ref('')
 
-const DURATIONS = [15, 30, 45, 60, 90, 120, 180]
+const BASE_DURATIONS = [15, 30, 45, 60, 90, 120, 180]
+// Réglages d'agenda : durée par défaut de l'organisation et marge de la personne.
+const orgDuration = ref(60)
+const margin = ref<BufferMode>('none')
+const useMargin = ref(true)
+const DURATIONS = computed(() => [...new Set([...BASE_DURATIONS, orgDuration.value])].sort((a, b) => a - b))
+const marginApplied = computed(() => (editing.value || seriesScope.value || !startDate.value ? null : applyBuffer(startDate.value, duration.value, margin.value)))
+const marginActive = computed(() => !!marginApplied.value && useMargin.value && margin.value !== 'none' && duration.value >= 30)
+const marginHint = computed(() => {
+  const a = marginApplied.value
+  if (!a || !marginActive.value) return ''
+  const end = new Date(a.start.getTime() + a.durationMin * 60_000)
+  return `Réunion de ${hourOf(a.start.toISOString())} à ${hourOf(end.toISOString())}`
+})
 const FREQS: { title: string, value: Freq }[] = [
   { title: 'jour(s)', value: 'daily' },
   { title: 'semaine(s)', value: 'weekly' },
@@ -75,6 +89,7 @@ const minDate = computed(() => zonedParts(new Date(), tz.value).date)
 
 // Disponibilité des invités au créneau choisi : seules leurs réunions planifiées comptent (aucun titre n'est affiché).
 const occupied = ref<{ userId: string, start: string, end: string }[]>([])
+const hiddenAgendas = ref<string[]>([])
 const availChecked = ref(false)
 let availTimer: ReturnType<typeof setTimeout> | undefined
 let availSeq = 0
@@ -98,9 +113,10 @@ async function checkAvailability() {
     from: s.toISOString(), to: new Date(s.getTime() + duration.value * 60_000).toISOString(), userIds: invitees.value.join(','),
   })
   if (props.meeting) qs.set('exclude', props.meeting.id)
-  const r = await api<{ busy: typeof occupied.value }>(`/api/orgs/${orgId}/availability?${qs}`).catch(() => null)
+  const r = await api<{ busy: typeof occupied.value, hidden?: string[] }>(`/api/orgs/${orgId}/availability?${qs}`).catch(() => null)
   if (seq !== availSeq) return // une réponse plus récente est arrivée entre-temps
   occupied.value = r?.busy ?? []
+  hiddenAgendas.value = r?.hidden ?? []
   availChecked.value = !!r
 }
 // Salles et ressources : le catalogue de l'organisation, et ce qui est déjà pris au créneau choisi (informatif : la décision se prend à la réservation).
@@ -165,7 +181,7 @@ watch(open, async (v) => {
     description.value = ''
     date.value = p.date
     time.value = p.time
-    duration.value = 60
+    duration.value = orgDuration.value
     invitees.value = []
   }
   repeat.value = false
@@ -180,6 +196,10 @@ watch(open, async (v) => {
   const orgId = session.currentOrg.value?.id
   if (orgId && !members.value.length) members.value = await api<OrgMember[]>(`/api/orgs/${orgId}/members`).catch(() => [])
   if (orgId) rooms.value = await api<RoomItem[]>(`/api/orgs/${orgId}/resources`).catch(() => [])
+  if (orgId && !m) {
+    const cs = await api<{ defaultDurationMin: number, me: { margin: BufferMode } }>(`/api/orgs/${orgId}/calendar-settings`).catch(() => null)
+    if (cs) { orgDuration.value = cs.defaultDurationMin; margin.value = cs.me.margin; duration.value = cs.defaultDurationMin; useMargin.value = true }
+  }
   checkRooms()
 })
 
@@ -249,7 +269,7 @@ async function submit() {
       notes.push(...bookingNotes(out.bookings ?? []))
     } else {
       const body = {
-        title: title.value.trim(), scheduledAt: startDate.value!.toISOString(), durationMin: duration.value,
+        title: title.value.trim(), scheduledAt: (marginActive.value ? marginApplied.value!.start : startDate.value!).toISOString(), durationMin: marginActive.value ? marginApplied.value!.durationMin : duration.value,
         inviteeIds: invitees.value, description: description.value.trim() || undefined,
         ...(repeat.value ? { recurrence: rule.value } : {}),
         ...(resourceIds.value.length ? { resourceIds: resourceIds.value } : {}),
@@ -298,6 +318,10 @@ async function submit() {
             <v-select v-model="duration" :items="DURATIONS.map(d => ({ title: d >= 60 ? `${d / 60 >= 1 && d % 60 === 0 ? d / 60 + ' h' : Math.floor(d / 60) + ' h ' + d % 60}` : `${d} min`, value: d }))" label="Durée" variant="outlined" density="comfortable" />
           </div>
           <p v-if="inPast" class="zk-sched__warn">Cette date est déjà passée.</p>
+          <div v-if="marginApplied && margin !== 'none' && duration >= 30" class="zk-sched__margin" data-test="margin">
+            <v-switch v-model="useMargin" color="primary" density="compact" hide-details :label="`${BUFFER_LABEL[margin]}`" />
+            <small v-if="marginHint">{{ marginHint }}</small>
+          </div>
           <v-textarea v-model="description" label="Description (facultatif)" maxlength="2000" rows="2" auto-grow variant="outlined" density="comfortable" />
 
           <template v-if="!editing">
@@ -335,6 +359,7 @@ async function submit() {
             <li v-if="!filtered.length" class="zk-sched__none">Aucun membre à inviter.</li>
           </ul>
           <template v-if="availChecked && !seriesScope && invitees.length">
+            <p v-if="hiddenAgendas.length" class="zk-sched__avail" data-test="hidden-agendas">{{ hiddenAgendas.length }} invité(s) ne partage(nt) pas leur agenda : leur disponibilité est inconnue.</p>
             <p class="zk-sched__avail" aria-live="polite">
               {{ busyInvitees.length ? `${busyInvitees.length} invité(s) occupé(s) à ce créneau.` : 'Tous les invités sont libres à ce créneau.' }}
             </p>
@@ -394,6 +419,7 @@ async function submit() {
   &__list li span.flex-1-1 { text-align: left; }
   &__none { opacity: 0.6; font-size: 0.85rem; padding: 8px 4px; }
   &__avail { font-size: 0.85rem; margin: 10px 0 2px; }
+  &__margin { margin: -6px 0 10px; small { opacity: 0.7; margin-left: 46px; } }
   &__warn--inline { margin: 6px 0 0; }
   &__busy { font-size: 0.82rem; margin: 0 0 4px; padding-left: 18px; opacity: 0.85; }
 }

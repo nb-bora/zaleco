@@ -107,47 +107,49 @@ export const seriesUrl = (event: H3Event | undefined, orgId: string, seriesId: s
  * kind : 'new' (invitation), 'update' (modification), 'cancel' (toute la série annulée),
  * 'occurrence' (une occurrence annulée : l'agenda retire cette date seulement).
  */
-export function mailSeries(event: H3Event, s: SeriesRow, rows: OccurrenceRow[], organizer: Person, who: Person[], kind: 'new' | 'update' | 'cancel' | 'occurrence', occurrence?: OccurrenceRow) {
+export function seriesMailFor(event: H3Event, s: SeriesRow, rows: OccurrenceRow[], organizer: Person, p: Person, kind: 'new' | 'update' | 'cancel' | 'occurrence', occurrence?: OccurrenceRow) {
   const url = seriesUrl(event, s.org_id, s.id)
   const live = rows.filter(r => !r.cancelled_at && !r.ended_at)
-  const next = occurrence ?? live[0] ?? rows[0]
+  const next = occurrence ?? live[0] ?? rows[0]!
   const recurrence = recurrenceText(ruleOf(s), s.time_of_day, s.starts_on)
   const wholeSeries = kind === 'cancel'
   const sequence = Math.floor(Date.now() / 60_000)
   const title = next.title ?? 'Réunion ZALEKO'
+  const ics = buildSeriesIcs({
+    uid: s.id,
+    timeZone: s.tz,
+    rrule: rruleOf(s),
+    // DTSTART = première date prévue de la série, jamais déplacée : c'est elle qui ancre la règle.
+    start: new Date(rows[0]!.original_start),
+    durationMin: next.duration_min ?? DEFAULT_DURATION_MIN,
+    title,
+    description: next.description,
+    url,
+    organizer: { name: organizer.display_name, email: organizer.email },
+    attendees: [{ name: p.display_name, email: p.email }],
+    method: wholeSeries ? 'CANCEL' : 'REQUEST',
+    sequence,
+    cancelled: rows.filter(r => r.cancelled_at).map(r => new Date(r.original_start)),
+    overrides: wholeSeries ? [] : rows
+      .filter(r => r.series_detached && !r.cancelled_at)
+      .map(r => ({ originalStart: new Date(r.original_start), start: new Date(r.scheduled_at), durationMin: r.duration_min ?? DEFAULT_DURATION_MIN, title: r.title ?? title })),
+  })
+  const planned = {
+    title, start: new Date(next.scheduled_at), durationMin: next.duration_min ?? DEFAULT_DURATION_MIN, description: next.description,
+    code: next.code, url, timeZone: p.timezone, recurrence,
+  }
+  const base = kind === 'cancel'
+    ? mails.meetingSeriesCancelled(p.display_name, organizer.display_name, planned)
+    : kind === 'occurrence'
+      ? mails.meetingCancelled(p.display_name, organizer.display_name, { ...planned, recurrence: null })
+      : mails.meetingScheduled(p.display_name, organizer.display_name, planned, kind === 'update' ? 'update' : 'new')
+  return { ...base, ics: { method: wholeSeries ? 'CANCEL' as const : 'REQUEST' as const, content: ics } }
+}
 
+export function mailSeries(event: H3Event, s: SeriesRow, rows: OccurrenceRow[], organizer: Person, who: Person[], kind: 'new' | 'update' | 'cancel' | 'occurrence', occurrence?: OccurrenceRow) {
   for (const p of who) {
     if (p.id === organizer.id) continue
-    const ics = buildSeriesIcs({
-      uid: s.id,
-      timeZone: s.tz,
-      rrule: rruleOf(s),
-      // DTSTART = première date prévue de la série, jamais déplacée : c'est elle qui ancre la règle.
-      start: new Date(rows[0].original_start),
-      durationMin: next.duration_min ?? DEFAULT_DURATION_MIN,
-      title,
-      description: next.description,
-      url,
-      organizer: { name: organizer.display_name, email: organizer.email },
-      attendees: [{ name: p.display_name, email: p.email }],
-      method: wholeSeries ? 'CANCEL' : 'REQUEST',
-      sequence,
-      cancelled: rows.filter(r => r.cancelled_at).map(r => new Date(r.original_start)),
-      overrides: wholeSeries ? [] : rows
-        .filter(r => r.series_detached && !r.cancelled_at)
-        .map(r => ({ originalStart: new Date(r.original_start), start: new Date(r.scheduled_at), durationMin: r.duration_min ?? DEFAULT_DURATION_MIN, title: r.title ?? title })),
-    })
-    const planned = {
-      title, start: new Date(next.scheduled_at), durationMin: next.duration_min ?? DEFAULT_DURATION_MIN, description: next.description,
-      code: next.code, url, timeZone: p.timezone, recurrence,
-    }
-    const base = kind === 'cancel'
-      ? mails.meetingSeriesCancelled(p.display_name, organizer.display_name, planned)
-      : kind === 'occurrence'
-        ? mails.meetingCancelled(p.display_name, organizer.display_name, { ...planned, recurrence: null })
-        : mails.meetingScheduled(p.display_name, organizer.display_name, planned, kind === 'update' ? 'update' : 'new')
-    const mail = { ...base, ics: { method: wholeSeries ? 'CANCEL' as const : 'REQUEST' as const, content: ics } }
-    runAfterResponse(event, sendMail(p.email, mail, { userId: p.id, template: `series_${kind}` }))
+    runAfterResponse(event, sendMail(p.email, seriesMailFor(event, s, rows, organizer, p, kind, occurrence), { userId: p.id, template: `series_${kind}` }))
   }
 }
 

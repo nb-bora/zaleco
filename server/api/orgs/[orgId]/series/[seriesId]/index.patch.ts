@@ -82,6 +82,7 @@ export default defineEventHandler(async (event) => {
   })
 
   mailNotices(event, notices)
+  if (out.changed || out.added.length || out.removed.length) archiveSeries(event, orgId, out.series, out.rows, out.organizer, 'update')
   if (out.changed) mailSeries(event, out.series, out.rows, out.organizer, out.stay, 'update')
   mailSeries(event, out.series, out.rows, out.organizer, out.added, 'new')
   mailSeries(event, out.series, out.rows, out.organizer, out.removed, 'cancel')

@@ -78,9 +78,13 @@ export default defineEventHandler(async (event) => {
 
   mailNotices(event, notices)
   if (out.kind === 'series') {
-    if (out.changed) mailSeries(event, out.series, out.rows, out.organizer, out.who, 'update', out.occurrence as any)
+    if (out.changed) {
+      mailSeries(event, out.series, out.rows, out.organizer, out.who, 'update', out.occurrence as any)
+      archiveSeries(event, orgId, out.series, out.rows, out.organizer, 'update', out.occurrence as any)
+    }
     return { ...toCall(out.occurrence), bookings: out.bookings }
   }
+  if (out.changed || out.added.length || out.removed.length) archiveSingle(event, orgId, out.call, out.organizer, [...out.stay, ...out.added], 'update')
   if (out.changed) mailInvitees(event, out.call, out.organizer, out.stay, 'update')
   mailInvitees(event, out.call, out.organizer, out.added, 'new')
   mailInvitees(event, out.call, out.organizer, out.removed, 'cancel')

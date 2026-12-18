@@ -22,13 +22,14 @@ describe('disponibilité des invités', () => {
     meetingId = r.body.id
   })
 
-  const check = (from, to, ids, extra = '') => {
+  const check = (from, to, ids, extra = '', who = A) => {
     const qs = new URLSearchParams({ from, to, userIds: ids.join(',') })
-    return A.get(`/api/orgs/${org}/availability?${qs}${extra}`)
+    return who.get(`/api/orgs/${org}/availability?${qs}${extra}`)
   }
 
   test('une réunion qui chevauche le créneau rend l\'invité occupé, sans titre', async () => {
-    const r = await check(`${DAY}T09:30:00Z`, `${DAY}T10:30:00Z`, [B.id, C.id])
+    // Vu par un simple membre : sans titre (partage par défaut « libre/occupé »).
+    const r = await check(`${DAY}T09:30:00Z`, `${DAY}T10:30:00Z`, [B.id, C.id], '', C)
     assert.equal(r.status, 200, JSON.stringify(r.body))
     assert.deepEqual(r.body.busy, [{ userId: B.id, start: `${DAY}T09:00:00.000Z`, end: `${DAY}T10:00:00.000Z` }])
     assert.equal(JSON.stringify(r.body).includes(run), false, 'le titre de la réunion n\'est pas révélé')
@@ -60,9 +61,9 @@ describe('disponibilité des invités', () => {
   })
 
   test('personne demandée : liste vide ou identifiant inconnu n\'ont aucun effet', async () => {
-    assert.deepEqual((await check(`${DAY}T09:00:00Z`, `${DAY}T10:00:00Z`, [])).body, { busy: [] })
+    assert.deepEqual((await check(`${DAY}T09:00:00Z`, `${DAY}T10:00:00Z`, [])).body, { busy: [], hidden: [] })
     const unknown = await check(`${DAY}T09:00:00Z`, `${DAY}T10:00:00Z`, ['00000000-0000-4000-8000-000000000000'])
-    assert.deepEqual(unknown.body, { busy: [] })
+    assert.deepEqual(unknown.body, { busy: [], hidden: [] })
   })
 
   test('plage invalide ou identifiant mal formé : 400', async () => {

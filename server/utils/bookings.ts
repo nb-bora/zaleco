@@ -7,6 +7,7 @@ import { MAX_RESOURCES_PER_MEETING, REPLACE_MAX_CAPACITY, RELEASE_RULES, decideS
 import { loadResources, toResourceView } from './resources'
 import { personById, DEFAULT_DURATION_MIN, type Person } from './meetings'
 import { mails } from './mail-templates'
+import { calendarSettings } from './calendar-settings'
 
 export interface Slot { callId: string, start: Date, end: Date, title: string | null }
 export interface BookingView { id: string, resourceId: string | null, name: string, status: BookingStatus, reason: string | null, autoAction: 'released' | 'replaced' | null, replacedName: string | null }
@@ -46,12 +47,6 @@ async function noticeManagers(tx: Tx, orgId: string, notices: Notice[], kind: 's
   if (!r || !r[`notify_${kind}`] || !dates.length) return
   const to = (await managersOf(tx, orgId, resourceId, false)).filter(p => p.id !== by.id)
   if (to.length) notices.push({ kind, to, resource: name, label, dates, by })
-}
-
-/** Réglages d'agenda de l'organisation courante (valeurs par défaut tant que rien n'a été enregistré). */
-export async function calendarSettings(tx: Tx) {
-  const [r] = await tx`SELECT release_unused, autoreplace FROM calendar_settings`
-  return { releaseUnused: !!r?.release_unused, autoreplace: r ? !!r.autoreplace : true }
 }
 
 /**

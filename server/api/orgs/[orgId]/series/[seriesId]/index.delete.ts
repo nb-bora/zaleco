@@ -26,6 +26,7 @@ export default defineEventHandler(async (event) => {
   if (!out) return { ok: true }
   mailNotices(event, notices)
   mailSeries(event, out.series as any, out.rows, out.organizer, out.who, 'cancel')
+  archiveSeries(event, orgId, out.series as any, out.rows, out.organizer, 'cancel')
   await Promise.all(out.liveIds.map(id => closeRoom(id).catch(() => {})))
   return { ok: true, cancelled: out.liveIds.length }
 })
