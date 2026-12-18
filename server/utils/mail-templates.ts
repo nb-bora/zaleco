@@ -269,6 +269,75 @@ export const mails = {
     })
   },
 
+  /** Salle refusée (conflit, série en conflit, ressource supprimée) : à l'organisateur, une fois par date ou une fois pour la série. */
+  resourceDeclined(name: string, resource: string, label: string, dates: Date[], reason: string | null, tz: string, url: string) {
+    const when = dates.length === 1 ? frenchDate(dates[0]!, tz) : `${dates.length} dates, dont le ${frenchDate(dates[0]!, tz)}`
+    return compose(`Salle refusée : ${resource} — ${label}`, {
+      preheader: `« ${resource} » n'a pas été réservée pour « ${label} ».`,
+      category: CATEGORIES.meeting,
+      title: 'Votre salle n\'a pas été réservée',
+      blocks: [
+        hello(name),
+        p(h`La ressource <strong>${resource}</strong> a été refusée pour la réunion « ${label} ».`),
+        details([['Ressource', resource], ['Quand', when], ...(reason ? [['Motif', reason] as [string, string]] : [])]),
+        button('Choisir une autre salle', url),
+        small('La réunion reste planifiée : seule la réservation de la salle est refusée.'),
+      ],
+      reason: 'Vous recevez cet e-mail car vous avez demandé cette ressource pour une réunion.',
+    })
+  },
+
+  /** Demande d'approbation envoyée aux gestionnaires d'une ressource. */
+  resourceApproval(name: string, byName: string, resource: string, label: string, dates: Date[], tz: string, url: string) {
+    const when = dates.length === 1 ? frenchDate(dates[0]!, tz) : `${dates.length} dates, dont le ${frenchDate(dates[0]!, tz)}`
+    return compose(`À approuver : ${resource} — ${label}`, {
+      preheader: `${byName} demande « ${resource} ».`,
+      category: CATEGORIES.meeting,
+      title: 'Une réservation attend votre décision',
+      blocks: [
+        hello(name),
+        p(h`<strong>${byName}</strong> demande la ressource <strong>${resource}</strong>.`),
+        details([['Réunion', label], ['Quand', when], ['Demandée par', byName]]),
+        button('Accepter ou refuser', url),
+      ],
+      reason: 'Vous recevez cet e-mail car vous gérez cette ressource.',
+    })
+  },
+
+  /** Réponse du gestionnaire à l'organisateur. */
+  resourceDecision(name: string, resource: string, label: string, dates: Date[], accepted: boolean, reason: string | null, tz: string, url: string) {
+    const when = dates.length === 1 ? frenchDate(dates[0]!, tz) : `${dates.length} dates, dont le ${frenchDate(dates[0]!, tz)}`
+    return compose(`${accepted ? 'Salle acceptée' : 'Salle refusée'} : ${resource} — ${label}`, {
+      preheader: `« ${resource} » a été ${accepted ? 'acceptée' : 'refusée'}.`,
+      category: CATEGORIES.meeting,
+      title: accepted ? 'Votre salle est réservée' : 'Votre salle a été refusée',
+      blocks: [
+        hello(name),
+        p(h`La ressource <strong>${resource}</strong> a été ${accepted ? 'acceptée' : 'refusée'} pour « ${label} ».`),
+        details([['Ressource', resource], ['Quand', when], ...(reason ? [['Motif', reason] as [string, string]] : [])]),
+        button('Voir la réunion', url),
+      ],
+      reason: 'Vous recevez cet e-mail car vous avez demandé cette ressource pour une réunion.',
+    })
+  },
+
+  /** Avis aux gestionnaires : réservation créée, modifiée ou annulée. */
+  resourceNotice(name: string, kind: 'scheduled' | 'changed' | 'cancelled', byName: string, resource: string, label: string, dates: Date[], tz: string) {
+    const verb = { scheduled: 'réservée', changed: 'modifiée', cancelled: 'annulée' }[kind]
+    const when = dates.length === 1 ? frenchDate(dates[0]!, tz) : `${dates.length} dates, dont le ${frenchDate(dates[0]!, tz)}`
+    return compose(`Réservation ${verb} : ${resource} — ${label}`, {
+      preheader: `« ${resource} » : réservation ${verb}.`,
+      category: CATEGORIES.meeting,
+      title: `Une réservation est ${verb}`,
+      blocks: [
+        hello(name),
+        p(h`<strong>${byName}</strong> a ${kind === 'cancelled' ? 'annulé' : kind === 'changed' ? 'modifié' : 'réservé'} <strong>${resource}</strong> pour « ${label} ».`),
+        details([['Ressource', resource], ['Quand', when], ['Par', byName]]),
+      ],
+      reason: 'Vous recevez cet e-mail car vous avez demandé à être prévenu des réservations de cette ressource.',
+    })
+  },
+
   meetingReminder(name: string, m: PlannedMeeting) {
     const label = m.title ?? 'Réunion ZALEKO'
     return compose(`Dans quelques minutes : ${label}`, {

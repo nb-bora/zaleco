@@ -2,7 +2,7 @@
 import {
   mdiVideoPlusOutline, mdiCalendarPlus, mdiKeyboardOutline, mdiVideoOutline, mdiCalendarBlank, mdiCalendarArrowRight, mdiDotsVertical,
   mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy, mdiRecordCircleOutline, mdiAccountMultipleOutline, mdiCheck,
-  mdiCalendarMonthOutline, mdiRepeat,
+  mdiCalendarMonthOutline, mdiRepeat, mdiDoorOpen,
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
 import { DEFAULT_TIMEZONE, zonedParts, zonedToDate } from '../../shared/utils/timezone'
@@ -59,6 +59,10 @@ async function loadCalendar() {
 }
 // Rafraîchit ce qui est affiché : la liste, ou le calendrier.
 const refreshCurrent = () => (tab.value === 'calendar' ? loadCalendar() : load())
+// Réservations refusées ou en attente : on le dit tout de suite (la réunion, elle, est bien enregistrée).
+const notes = ref<string[]>([])
+const noteBar = ref(false)
+function onSaved(n: string[] = []) { notes.value = n; noteBar.value = n.length > 0; return refreshCurrent() }
 watch([calRange, tab, orgId], () => { if (tab.value === 'calendar') loadCalendar() })
 function fromCalendar(m: MeetingItem) { detail.value = m }
 const whenLabel = (m: MeetingItem) => (m.scheduledAt ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: tz.value }).format(new Date(m.scheduledAt)) : '')
@@ -209,6 +213,7 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
           <p v-if="m.description" class="zk-meet__desc">{{ m.description }}</p>
           <p class="zk-meet__meta">
             <span>{{ m.mine ? 'Vous organisez' : `Organisée par ${m.creatorName}` }}</span>
+            <span v-for="b in m.bookings ?? []" :key="b.id" class="zk-meet__room" data-test="booking"><v-icon :icon="mdiDoorOpen" size="14" /> {{ b.name }}<v-chip size="x-small" variant="tonal" class="ml-1" :color="b.status === 'accepted' ? 'success' : b.status === 'pending' ? 'warning' : 'error'" :title="b.reason ?? undefined">{{ b.status === 'accepted' ? 'Réservée' : b.status === 'pending' ? 'En attente' : 'Refusée' }}</v-chip></span>
             <span v-if="m.invitees.length"><v-icon :icon="mdiAccountMultipleOutline" size="14" /> {{ m.invitees.length }} invité{{ m.invitees.length > 1 ? 's' : '' }}<template v-if="m.mine"> · {{ rsvpCount(m, 'yes') }} oui, {{ rsvpCount(m, 'maybe') }} peut-être, {{ rsvpCount(m, 'no') }} non</template></span>
           </p>
           <div v-if="tab === 'upcoming' && m.myRsvp !== null && !m.mine" class="zk-meet__rsvp" role="group" aria-label="Votre réponse">
@@ -236,7 +241,10 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
     </section>
     </template>
 
-    <ScheduleMeetingDialog v-model="dialog" :meeting="editing" :initial="slot" @saved="refreshCurrent" />
+    <ScheduleMeetingDialog v-model="dialog" :meeting="editing" :initial="slot" @saved="onSaved" />
+    <v-snackbar v-model="noteBar" color="warning" timeout="9000" multi-line>
+      <div v-for="(n, i) in notes" :key="i">{{ n }}</div>
+    </v-snackbar>
     <RecordingsDialog v-model="recDialog" :call-id="recFor?.id ?? null" :title="recFor?.title" @changed="refreshCurrent" />
 
     <v-dialog :model-value="!!detail" max-width="460" @update:model-value="detail = null">

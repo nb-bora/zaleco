@@ -1,3 +1,4 @@
+import { mailNotices, noticeCancelled, type Notice } from '../../../../../utils/bookings'
 import { loadSeries, mailSeries, seriesOccurrences, seriesPeople } from '../../../../../utils/series'
 
 // Annule une réunion planifiée (organisateur ou administrateur). Les invités reçoivent une annulation qui retire l'événement de leur agenda.
@@ -7,6 +8,7 @@ export default defineEventHandler(async (event) => {
   const orgId = uuidParam(event, 'orgId')
   const callId = uuidParam(event, 'callId')
   const { user, role } = await requireMember(event, orgId)
+  const notices: Notice[] = []
 
   const out = await withOrg(orgId, async (tx) => {
     const [c] = await tx`SELECT * FROM calls WHERE id = ${callId} FOR UPDATE`
@@ -16,6 +18,7 @@ export default defineEventHandler(async (event) => {
     if (c.ended_at || c.cancelled_at) return null
     await tx`UPDATE calls SET cancelled_at = now() WHERE id = ${callId}`
     const organizer = await personById(tx, c.created_by)
+    await noticeCancelled(tx, orgId, organizer, [callId], notices)
 
     if (c.series_id) {
       await audit(tx, { orgId, actorId: user.id, action: 'call.occurrence_cancelled', target: callId, meta: { series: c.series_id } })
@@ -31,6 +34,7 @@ export default defineEventHandler(async (event) => {
     await audit(tx, { orgId, actorId: user.id, action: 'call.cancelled', target: callId })
     return { call: c as unknown as MeetingRow, who, organizer }
   })
+  mailNotices(event, notices)
   if (out && 'series' in out) mailSeries(event, out.series, out.rows, out.organizer, out.who, 'occurrence', out.occurrence)
   else if (out) mailInvitees(event, out.call, out.organizer, out.who, 'cancel')
   await closeRoom(callId)

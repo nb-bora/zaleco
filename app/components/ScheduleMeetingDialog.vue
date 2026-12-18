@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiCalendarClock, mdiRepeat } from '@mdi/js'
+import { mdiMagnify, mdiCalendarClock, mdiRepeat, mdiDoorOpen, mdiAlertOutline } from '@mdi/js'
+import { MAX_RESOURCES_PER_MEETING } from '../../shared/utils/bookings'
 import { DEFAULT_TIMEZONE, cityOf, zonedParts, zonedToDate } from '../../shared/utils/timezone'
 import { MAX_OCCURRENCES, recurrenceText, type Freq, type Rule } from '../../shared/utils/recurrence'
 import { addDays, weekdayIndex } from '../../shared/utils/calendar'
@@ -11,13 +12,16 @@ export interface MeetingItem {
   conversationId: string | null, cancelledAt: string | null, endedAt: string | null, creatorName: string, mine: boolean
   invitees: { id: string, displayName: string, rsvp: string }[], myRsvp: string | null, recordings: number
   seriesId?: string | null, detached?: boolean
+  bookings?: BookingItem[]
 }
+export interface BookingItem { id: string, resourceId: string | null, name: string, status: 'pending' | 'accepted' | 'declined', reason: string | null }
+interface RoomItem { id: string, name: string, autoName: string, capacity: number, buildingCode: string, floorName: string, autoAccept: 'conflict_free' | 'all' | 'manual', features: { id: string, name: string }[], userDescription: string | null }
 interface OrgMember { id: string, displayName: string, email: string }
 
 // `initial` : créneau choisi dans le calendrier (date « AAAA-MM-JJ » et heure « HH:mm », fuseau de l'utilisateur).
 const props = defineProps<{ meeting?: MeetingItem | null, initial?: { date: string, time: string } | null }>()
 const open = defineModel<boolean>({ default: false })
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: [notes: string[]] }>()
 const session = useSession()
 
 const members = ref<OrgMember[]>([])
@@ -99,9 +103,35 @@ async function checkAvailability() {
   occupied.value = r?.busy ?? []
   availChecked.value = !!r
 }
+// Salles et ressources : le catalogue de l'organisation, et ce qui est déjà pris au créneau choisi (informatif : la décision se prend à la réservation).
+const rooms = ref<RoomItem[]>([])
+const resourceIds = ref<string[]>([])
+const roomBusy = ref<string[]>([])
+const roomPending = ref<string[]>([])
+const roomSearch = ref('')
+let roomSeq = 0
+const filteredRooms = computed(() => {
+  const q = roomSearch.value.trim().toLowerCase()
+  return q ? rooms.value.filter(r => r.autoName.toLowerCase().includes(q)) : rooms.value
+})
+const participants = computed(() => invitees.value.length + 1)
+const tooSmall = computed(() => rooms.value.filter(r => resourceIds.value.includes(r.id) && r.capacity < participants.value))
+const existingBooking = (id: string) => props.meeting?.bookings?.find(b => b.resourceId === id)
+const bookingBadge = (b?: BookingItem) => (b?.status === 'pending' ? 'En attente' : b?.status === 'declined' ? 'Refusée' : b ? 'Réservée' : '')
+async function checkRooms() {
+  const seq = ++roomSeq
+  const orgId = session.currentOrg.value?.id
+  if (!orgId || !open.value || seriesScope.value || !startDate.value || !rooms.value.length) { roomBusy.value = []; roomPending.value = []; return }
+  const qs = new URLSearchParams({ start: startDate.value.toISOString(), durationMin: String(duration.value) })
+  if (props.meeting) qs.set('ignoreCallId', props.meeting.id)
+  const r = await api<{ busy: string[], pending: string[] }>(`/api/orgs/${orgId}/resources/availability?${qs}`).catch(() => null)
+  if (seq !== roomSeq) return
+  roomBusy.value = r?.busy ?? []
+  roomPending.value = r?.pending ?? []
+}
 watch([startDate, duration, () => invitees.value.join(','), seriesScope, open], () => {
   clearTimeout(availTimer)
-  availTimer = setTimeout(checkAvailability, 300)
+  availTimer = setTimeout(() => { checkAvailability(); checkRooms() }, 300)
 })
 
 const rule = computed<Rule>(() => {
@@ -145,10 +175,18 @@ watch(open, async (v) => {
   endMode.value = 'count'
   count.value = 4
   until.value = addDays(date.value, 28)
+  resourceIds.value = (m?.bookings ?? []).map(b => b.resourceId).filter((x): x is string => !!x)
+  roomSearch.value = ''
   const orgId = session.currentOrg.value?.id
   if (orgId && !members.value.length) members.value = await api<OrgMember[]>(`/api/orgs/${orgId}/members`).catch(() => [])
+  if (orgId) rooms.value = await api<RoomItem[]>(`/api/orgs/${orgId}/resources`).catch(() => [])
+  checkRooms()
 })
 
+function toggleRoom(id: string) {
+  if (resourceIds.value.includes(id)) resourceIds.value = resourceIds.value.filter(x => x !== id)
+  else if (resourceIds.value.length < MAX_RESOURCES_PER_MEETING) resourceIds.value = [...resourceIds.value, id]
+}
 function toggle(id: string) {
   invitees.value = invitees.value.includes(id) ? invitees.value.filter(x => x !== id) : [...invitees.value, id]
 }
@@ -161,6 +199,8 @@ function toggleDay(d: number) {
     weekdays.value = [...weekdays.value, d]
   }
 }
+
+const bookingNotes = (list: BookingItem[]) => list.filter(b => b.status !== 'accepted').map(b => (b.status === 'pending' ? `${b.name} : en attente de l'accord d'un gestionnaire.` : `${b.name} : refusée. ${b.reason ?? ''}`.trim()))
 
 async function submit() {
   const orgId = session.currentOrg.value?.id
@@ -178,13 +218,14 @@ async function submit() {
   busy.value = true
   try {
     const m = props.meeting
+    const notes: string[] = []
     if (m && seriesScope.value) {
       // Toute la série : titre, durée, heure et invités des réunions à venir.
       await api(`/api/orgs/${orgId}/series/${m.seriesId}`, {
         method: 'PATCH',
         body: {
           title: title.value.trim(), durationMin: duration.value, time: time.value.slice(0, 5),
-          description: description.value.trim() || null, inviteeIds: invitees.value,
+          description: description.value.trim() || null, inviteeIds: invitees.value, resourceIds: resourceIds.value,
         },
       })
     } else if (m) {
@@ -193,18 +234,27 @@ async function submit() {
         title: title.value.trim(), scheduledAt: startDate.value!.toISOString(), durationMin: duration.value,
         description: description.value.trim() || null,
         ...(m.seriesId ? {} : { inviteeIds: invitees.value }),
+        resourceIds: resourceIds.value,
       }
-      await api(`/api/orgs/${orgId}/calls/${m.id}`, { method: 'PATCH', body })
+      const out = await api<{ bookings?: BookingItem[] }>(`/api/orgs/${orgId}/calls/${m.id}`, { method: 'PATCH', body })
+      notes.push(...bookingNotes(out.bookings ?? []))
     } else {
       const body = {
         title: title.value.trim(), scheduledAt: startDate.value!.toISOString(), durationMin: duration.value,
         inviteeIds: invitees.value, description: description.value.trim() || undefined,
         ...(repeat.value ? { recurrence: rule.value } : {}),
+        ...(resourceIds.value.length ? { resourceIds: resourceIds.value } : {}),
       }
-      await api(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
+      const out = await api<{ bookings?: { name: string, outcomes: { status: string, reason: string | null }[] }[] }>(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
+      for (const b of out.bookings ?? []) {
+        const declined = b.outcomes.filter(o => o.status === 'declined').length
+        const pending = b.outcomes.filter(o => o.status === 'pending').length
+        if (declined) notes.push(`${b.name} : refusée${b.outcomes.length > 1 ? ` pour ${declined} date(s) sur ${b.outcomes.length}` : ''}. ${b.outcomes.find(o => o.reason)?.reason ?? ''}`.trim())
+        else if (pending) notes.push(`${b.name} : en attente de l'accord d'un gestionnaire.`)
+      }
     }
     open.value = false
-    emit('saved')
+    emit('saved', notes)
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -283,6 +333,25 @@ async function submit() {
               </li>
             </ul>
           </template>
+          <template v-if="rooms.length">
+            <h3 class="zk-sched__h"><v-icon :icon="mdiDoorOpen" size="16" class="mr-1" />Salles et ressources <small>({{ resourceIds.length }})</small></h3>
+            <p class="zk-sched__hint">
+              {{ seriesScope ? 'Appliqué à toutes les réunions à venir de la série.' : 'Chaque ressource accepte ou refuse selon ses propres règles : sans conflit, ou après l\'accord d\'un gestionnaire.' }}
+            </p>
+            <v-text-field v-if="rooms.length > 6" v-model="roomSearch" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une salle" variant="outlined" density="compact" hide-details class="mb-2" />
+            <ul class="zk-sched__list" data-test="room-list">
+              <li v-for="r in filteredRooms" :key="r.id">
+                <v-checkbox-btn :model-value="resourceIds.includes(r.id)" :aria-label="`Réserver ${r.autoName}`" @update:model-value="toggleRoom(r.id)" />
+                <span class="flex-1-1 text-truncate">{{ r.autoName }}</span>
+                <v-chip v-if="existingBooking(r.id)" size="x-small" :color="existingBooking(r.id)!.status === 'declined' ? 'error' : existingBooking(r.id)!.status === 'pending' ? 'warning' : 'success'" variant="tonal">{{ bookingBadge(existingBooking(r.id)) }}</v-chip>
+                <v-chip v-else-if="!seriesScope && roomBusy.includes(r.id)" size="x-small" color="error" variant="tonal">Occupée</v-chip>
+                <v-chip v-else-if="!seriesScope && roomPending.includes(r.id)" size="x-small" color="warning" variant="tonal">Demandée</v-chip>
+                <v-chip v-else-if="r.autoAccept === 'manual'" size="x-small" variant="tonal">Sur approbation</v-chip>
+              </li>
+              <li v-if="!filteredRooms.length" class="zk-sched__none">Aucune ressource.</li>
+            </ul>
+            <p v-for="r in tooSmall" :key="r.id" class="zk-sched__warn zk-sched__warn--inline"><v-icon :icon="mdiAlertOutline" size="14" /> {{ r.name }} : {{ r.capacity }} places pour {{ participants }} participant(s).</p>
+          </template>
         </form>
       </v-card-text>
       <v-card-actions class="px-6 pb-4">
@@ -311,8 +380,10 @@ async function submit() {
   &__h { font-size: 0.95rem; font-weight: 600; margin: 4px 0 2px; small { font-weight: 400; opacity: 0.6; } }
   &__hint { font-size: 0.8rem; opacity: 0.65; margin: 0 0 10px; }
   &__list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; li { display: flex; align-items: center; gap: 8px; padding: 2px 0; } }
+  &__list li span.flex-1-1 { text-align: left; }
   &__none { opacity: 0.6; font-size: 0.85rem; padding: 8px 4px; }
   &__avail { font-size: 0.85rem; margin: 10px 0 2px; }
+  &__warn--inline { margin: 6px 0 0; }
   &__busy { font-size: 0.82rem; margin: 0 0 4px; padding-left: 18px; opacity: 0.85; }
 }
 </style>

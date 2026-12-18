@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bookingsOf } from '../../../../utils/bookings'
 
 const MAX_RANGE_MS = 62 * 86_400_000 // un mois affiché plus une marge pour la semaine de début et de fin
 
@@ -41,8 +42,10 @@ export default defineEventHandler(async (event) => {
       : tx`(c.ended_at IS NOT NULL OR c.cancelled_at IS NOT NULL OR (c.scheduled_at IS NOT NULL AND ${over}))`}
        ORDER BY ${ranged || q.scope === 'upcoming' ? tx`c.scheduled_at ASC` : tx`COALESCE(c.scheduled_at, c.created_at) DESC`}
        LIMIT ${ranged ? 500 : q.limit}`
+    const booked = await bookingsOf(tx, rows.map(r => r.id as string))
     return rows.map(r => ({
       ...toCall(r),
+      bookings: booked.get(r.id) ?? [],
       creatorName: r.creator_name as string,
       invitees: (r.invitees ?? []) as { id: string, displayName: string, rsvp: string }[],
       myRsvp: (r.my_rsvp ?? null) as string | null,

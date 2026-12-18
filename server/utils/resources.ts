@@ -46,6 +46,9 @@ export interface ResourceView {
   buildingId: string, buildingCode: string, buildingName: string | null, floorName: string, floorSection: string | null
   capacity: number, userDescription: string | null, description?: string | null
   features: { id: string, name: string, kind: FeatureKind }[], createdAt: string
+  autoAccept: 'conflict_free' | 'all' | 'manual', shareLevel: 'free_busy' | 'details'
+  managers: { id: string, displayName: string }[]
+  notify?: { scheduled: boolean, changed: boolean, cancelled: boolean }
 }
 
 export const SOFT = { resourceName: 45, floorName: 15, floorSection: 15 }
@@ -65,12 +68,16 @@ export function toResourceView(r: Record<string, any>, admin: boolean): Resource
     buildingId: r.building_id, buildingCode: r.building_code, buildingName: r.building_name ?? null,
     floorName: r.floor_name, floorSection: r.floor_section ?? null, capacity: r.capacity,
     userDescription: r.user_description ?? null, features, createdAt: new Date(r.created_at).toISOString(),
+    autoAccept: r.auto_accept ?? 'conflict_free', shareLevel: r.share_level ?? 'free_busy', managers: (r.managers ?? []) as { id: string, displayName: string }[],
     autoName: autoName({
       name: r.name, category: r.category, resourceType: r.resource_type, building: r.building_name ?? r.building_code,
       floorName: r.floor_name, floorSection: r.floor_section, capacity: r.capacity, features,
     }),
   }
-  if (admin) view.description = r.description ?? null
+  if (admin) {
+    view.description = r.description ?? null
+    view.notify = { scheduled: !!r.notify_scheduled, changed: !!r.notify_changed, cancelled: !!r.notify_cancelled }
+  }
   return view
 }
 
@@ -81,7 +88,9 @@ export async function loadResources(tx: Tx, filters: { id?: string, buildingId?:
     SELECT r.*, b.code AS building_code, b.name AS building_name,
            COALESCE((SELECT json_agg(json_build_object('id', f.id, 'name', f.name, 'kind', f.kind) ORDER BY f.name)
                        FROM resource_feature_links l JOIN resource_features f ON f.org_id = l.org_id AND f.id = l.feature_id
-                      WHERE l.org_id = r.org_id AND l.resource_id = r.id), '[]'::json) AS features
+                      WHERE l.org_id = r.org_id AND l.resource_id = r.id), '[]'::json) AS features,
+           COALESCE((SELECT json_agg(json_build_object('id', u.id, 'displayName', u.display_name) ORDER BY u.display_name)
+                       FROM resource_managers rm JOIN users u ON u.id = rm.user_id WHERE rm.resource_id = r.id), '[]'::json) AS managers
       FROM resources r JOIN buildings b ON b.org_id = r.org_id AND b.id = r.building_id
      WHERE (${filters.id ?? null}::uuid IS NULL OR r.id = ${filters.id ?? null}::uuid)
        AND (${filters.buildingId ?? null}::uuid IS NULL OR r.building_id = ${filters.buildingId ?? null}::uuid)

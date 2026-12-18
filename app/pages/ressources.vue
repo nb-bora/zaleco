@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify } from '@mdi/js'
+import { mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify } from '@mdi/js'
+import { AUTO_ACCEPT_LABEL, SHARE_LEVEL_LABEL, type AutoAccept, type ShareLevel } from '../../shared/utils/bookings'
 import { CATEGORY_LABEL, FEATURE_KIND_LABEL, RESOURCE_LIMITS, type FeatureKind, type ResourceCategory } from '../../shared/utils/resources'
 
 useHead({ title: 'Salles et ressources · ZALEKO' })
@@ -14,7 +15,10 @@ interface Resource {
   id: string, name: string, autoName: string, category: ResourceCategory, resourceType: string | null, buildingId: string, buildingCode: string
   floorName: string, floorSection: string | null, capacity: number, userDescription: string | null, description?: string | null
   features: { id: string, name: string, kind: FeatureKind }[]
+  autoAccept: AutoAccept, shareLevel: ShareLevel, managers: { id: string, displayName: string }[]
+  notify?: { scheduled: boolean, changed: boolean, cancelled: boolean }
 }
+interface Pending { id: string, callId: string, seriesId: string | null, resourceId: string, name: string, title: string | null, scheduledAt: string, durationMin: number, organizer: string, conflict: boolean }
 interface Issue { line: number, field?: string, message: string }
 
 const session = useSession()
@@ -22,7 +26,8 @@ const orgId = computed(() => session.currentOrg.value?.id)
 const admin = computed(() => session.canManage.value)
 const base = computed(() => `/api/orgs/${orgId.value}`)
 
-const tab = ref<'resources' | 'buildings' | 'features'>('resources')
+const route = useRoute()
+const tab = ref<'resources' | 'buildings' | 'features' | 'requests'>(route.query.onglet === 'demandes' ? 'requests' : 'resources')
 const buildings = ref<Building[]>([])
 const features = ref<Feature[]>([])
 const resources = ref<Resource[]>([])
@@ -43,6 +48,7 @@ async function loadAll() {
   try {
     [buildings.value, features.value] = await Promise.all([api<Building[]>(`${base.value}/buildings`), api<Feature[]>(`${base.value}/features`)])
     await loadResources()
+    await loadPending()
   } catch (e) { notify(errorMessage(e), 'error') } finally { loading.value = false }
 }
 async function loadResources() {
@@ -55,6 +61,59 @@ async function loadResources() {
   if (f.features.length) query.features = f.features.join(',')
   resources.value = await api<Resource[]>(`${base.value}/resources`, { query })
 }
+const pending = ref<Pending[]>([])
+async function loadPending() { pending.value = await api<Pending[]>(`${base.value}/bookings/pending`).catch(() => []) }
+const fmtWhen = (iso: string, min: number) => {
+  const s = new Date(iso)
+  const d = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(s)
+  return `${d} · ${min} min`
+}
+const decisionBusy = ref<string | null>(null)
+async function decide(p: Pending, decision: 'accept' | 'decline', scope: 'occurrence' | 'series' = 'occurrence') {
+  decisionBusy.value = p.id
+  try {
+    const r = await api<{ accepted: number, declined: number }>(`${base.value}/bookings/${p.id}/decision`, { method: 'POST', body: { decision, scope } })
+    notify(decision === 'accept' ? `${r.accepted} acceptée(s)${r.declined ? `, ${r.declined} refusée(s) pour conflit` : ''}` : `${r.declined} refusée(s)`)
+    await loadPending()
+  } catch (e) { notify(errorMessage(e), 'error'); await loadPending() } finally { decisionBusy.value = null }
+}
+
+// ------------------------------------------------------------ règles de réservation
+interface Member { id: string, displayName: string }
+const sDlg = ref<Resource | null>(null)
+const sForm = reactive({ autoAccept: 'conflict_free' as AutoAccept, shareLevel: 'free_busy' as ShareLevel, managerIds: [] as string[], notifyScheduled: false, notifyChanged: false, notifyCancelled: false })
+const sBusy = ref(false)
+const sError = ref('')
+const members = ref<Member[]>([])
+async function openSettings(r: Resource) {
+  sError.value = ''
+  Object.assign(sForm, { autoAccept: r.autoAccept, shareLevel: r.shareLevel, managerIds: r.managers.map(m => m.id), notifyScheduled: !!r.notify?.scheduled, notifyChanged: !!r.notify?.changed, notifyCancelled: !!r.notify?.cancelled })
+  sDlg.value = r
+  if (!members.value.length) members.value = await api<Member[]>(`${base.value}/members`).catch(() => [])
+}
+async function saveSettings() {
+  if (!sDlg.value) return
+  sBusy.value = true; sError.value = ''
+  try {
+    await api(`${base.value}/resources/${sDlg.value.id}/booking-settings`, { method: 'PUT', body: { ...sForm } })
+    sDlg.value = null; notify('Règles enregistrées'); await loadAll()
+  } catch (e) { sError.value = errorMessage(e) } finally { sBusy.value = false }
+}
+
+// ------------------------------------------------------------ planning d'une ressource
+const pDlg = ref<Resource | null>(null)
+const pRows = ref<{ id: string, status: string, start: string, end: string, title?: string, organizer?: string }[]>([])
+const pLoading = ref(false)
+async function openPlanning(r: Resource) {
+  pDlg.value = r; pLoading.value = true; pRows.value = []
+  const from = new Date(); const to = new Date(from.getTime() + 14 * 86_400_000)
+  try { pRows.value = await api(`${base.value}/resources/${r.id}/bookings`, { query: { from: from.toISOString(), to: to.toISOString() } }) } catch (e) { notify(errorMessage(e), 'error') } finally { pLoading.value = false }
+}
+const fmtRange = (a: string, b: string) => {
+  const s = new Date(a); const e = new Date(b)
+  return `${new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(s)} – ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(e)}`
+}
+const policyShort: Record<AutoAccept, string> = { conflict_free: 'Automatique', all: 'Tout accepté', manual: 'Sur approbation' }
 watch(orgId, loadAll, { immediate: true })
 let t: ReturnType<typeof setTimeout>
 watch(f, () => { clearTimeout(t); t = setTimeout(() => loadResources().catch(e => notify(errorMessage(e), 'error')), 250) }, { deep: true })
@@ -195,6 +254,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
       <v-tab value="resources"><v-icon :icon="mdiDoorOpen" start />Ressources ({{ resources.length }})</v-tab>
       <v-tab value="buildings"><v-icon :icon="mdiDomain" start />Bâtiments ({{ buildings.length }})</v-tab>
       <v-tab value="features"><v-icon :icon="mdiToolboxOutline" start />Équipements ({{ features.length }})</v-tab>
+      <v-tab v-if="admin || pending.length" value="requests" data-test="tab-requests"><v-icon :icon="mdiInboxArrowDownOutline" start />Demandes<v-badge v-if="pending.length" :content="pending.length" color="warning" inline class="ml-2" /></v-tab>
     </v-tabs>
 
     <input ref="fileInput" type="file" accept=".csv,text/csv" hidden data-test="csv-file" @change="onFile">
@@ -218,7 +278,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
       <v-progress-linear v-if="loading" indeterminate class="mb-2" />
       <EmptyState v-else-if="!resources.length" :icon="mdiDoorOpen" title="Aucune ressource" :text="buildings.length ? 'Aucune ressource ne correspond à ces critères.' : 'Créez un bâtiment, puis ajoutez vos salles.'" />
       <v-table v-else density="comfortable" class="zk-res__table">
-        <thead><tr><th>Nom</th><th>Bâtiment · étage</th><th>Capacité</th><th>Équipements</th><th v-if="admin" /></tr></thead>
+        <thead><tr><th>Nom</th><th>Bâtiment · étage</th><th>Capacité</th><th>Équipements</th><th>Réservation</th><th /></tr></thead>
         <tbody>
           <tr v-for="r in resources" :key="r.id" data-test="resource-row">
             <td>
@@ -229,9 +289,14 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
             <td>{{ r.buildingCode }} · {{ r.floorName }}<span v-if="r.floorSection"> · {{ r.floorSection }}</span></td>
             <td>{{ r.capacity }}</td>
             <td><v-chip v-for="x in r.features" :key="x.id" size="x-small" class="mr-1 mb-1">{{ x.name }}</v-chip><v-chip v-if="r.category === 'other'" size="x-small" variant="outlined">{{ r.resourceType || 'Autre' }}</v-chip></td>
-            <td v-if="admin" class="text-right text-no-wrap">
+            <td><v-chip size="x-small" variant="tonal" :color="r.autoAccept === 'manual' ? 'warning' : undefined">{{ policyShort[r.autoAccept] }}</v-chip><div v-if="r.managers.length" class="text-caption text-medium-emphasis">Gère : {{ r.managers.map(m => m.displayName).join(', ') }}</div></td>
+            <td class="text-right text-no-wrap">
+              <v-btn :icon="mdiCalendarClock" size="small" variant="text" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)" />
+              <template v-if="admin">
+              <v-btn :icon="mdiCogOutline" size="small" variant="text" :aria-label="`Règles de réservation de ${r.name}`" data-test="resource-settings" @click="openSettings(r)" />
               <v-btn :icon="mdiPencilOutline" size="small" variant="text" :aria-label="`Modifier ${r.name}`" @click="openResource(r)" />
-              <v-btn :icon="mdiTrashCanOutline" size="small" variant="text" color="error" :aria-label="`Supprimer ${r.name}`" @click="del = { kind: 'resources', id: r.id, label: r.name, warn: 'Définitif : la ressource disparaît du catalogue.' }" />
+              <v-btn :icon="mdiTrashCanOutline" size="small" variant="text" color="error" :aria-label="`Supprimer ${r.name}`" @click="del = { kind: 'resources', id: r.id, label: r.name, warn: 'Définitif : la ressource disparaît du catalogue. Ses réservations à venir sont refusées (les organisateurs sont prévenus) ; les réunions passées gardent son nom.' }" />
+              </template>
             </td>
           </tr>
         </tbody>
@@ -283,6 +348,72 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
         </tbody>
       </v-table>
     </section>
+
+    <!-- Demandes de réservation -->
+    <section v-show="tab === 'requests'">
+      <EmptyState v-if="!pending.length" :icon="mdiInboxArrowDownOutline" title="Aucune demande en attente" text="Les réservations des ressources « sur approbation » arrivent ici." />
+      <v-table v-else density="comfortable" class="zk-res__table">
+        <thead><tr><th>Ressource</th><th>Réunion</th><th>Quand</th><th>Demandée par</th><th /></tr></thead>
+        <tbody>
+          <tr v-for="p in pending" :key="p.id" data-test="pending-row">
+            <td class="font-weight-medium">{{ p.name }}</td>
+            <td>{{ p.title ?? 'Réunion' }}<v-chip v-if="p.seriesId" size="x-small" variant="tonal" class="ml-2">Série</v-chip></td>
+            <td>{{ fmtWhen(p.scheduledAt, p.durationMin) }}<v-chip v-if="p.conflict" size="x-small" color="error" variant="tonal" class="ml-2">Déjà réservée</v-chip></td>
+            <td>{{ p.organizer }}</td>
+            <td class="text-right text-no-wrap">
+              <v-btn size="small" variant="tonal" color="success" :disabled="p.conflict" :loading="decisionBusy === p.id" data-test="accept" @click="decide(p, 'accept')">Accepter</v-btn>
+              <v-btn v-if="p.seriesId" size="small" variant="text" :loading="decisionBusy === p.id" @click="decide(p, 'accept', 'series')">Toute la série</v-btn>
+              <v-btn size="small" variant="text" color="error" :loading="decisionBusy === p.id" data-test="decline" @click="decide(p, 'decline')">Refuser</v-btn>
+            </td>
+          </tr>
+        </tbody>
+      </v-table>
+    </section>
+
+    <!-- Règles de réservation -->
+    <v-dialog :model-value="!!sDlg" max-width="560" scrollable @update:model-value="sDlg = null">
+      <v-card v-if="sDlg">
+        <v-card-title>Réservation : {{ sDlg.name }}</v-card-title>
+        <v-card-text>
+          <v-alert v-if="sError" type="error" variant="tonal" class="mb-3">{{ sError }}</v-alert>
+          <p class="text-subtitle-2 mb-1">Acceptation des réservations</p>
+          <v-radio-group v-model="sForm.autoAccept" hide-details class="mb-3">
+            <v-radio v-for="(label, v) in AUTO_ACCEPT_LABEL" :key="v" :value="v" :label="label" />
+          </v-radio-group>
+          <p class="text-caption text-medium-emphasis mb-3">Pour une série, les dates libres sont acceptées et les dates en conflit refusées, tant qu'elles sont au plus 8 et au plus la moitié ; au-delà, toute la série est refusée.</p>
+          <v-select v-model="sForm.managerIds" :items="members.map(m => ({ value: m.id, title: m.displayName }))" label="Gestionnaires" multiple chips closable-chips hint="Ils décident des demandes et reçoivent les avis. Sans gestionnaire, les administrateurs décident." persistent-hint class="mb-3" />
+          <p class="text-subtitle-2 mb-1">Ce que voient les membres</p>
+          <v-radio-group v-model="sForm.shareLevel" hide-details class="mb-3">
+            <v-radio v-for="(label, v) in SHARE_LEVEL_LABEL" :key="v" :value="v" :label="label" />
+          </v-radio-group>
+          <p class="text-subtitle-2 mb-1">Avis aux gestionnaires par e-mail</p>
+          <v-switch v-model="sForm.notifyScheduled" label="Réservation créée" density="compact" hide-details color="primary" />
+          <v-switch v-model="sForm.notifyChanged" label="Réservation modifiée" density="compact" hide-details color="primary" />
+          <v-switch v-model="sForm.notifyCancelled" label="Réservation annulée" density="compact" hide-details color="primary" />
+        </v-card-text>
+        <v-card-actions><v-spacer /><v-btn @click="sDlg = null">Annuler</v-btn><v-btn color="primary" variant="flat" :loading="sBusy" data-test="save-settings" @click="saveSettings">Enregistrer</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- Planning -->
+    <v-dialog :model-value="!!pDlg" max-width="520" scrollable @update:model-value="pDlg = null">
+      <v-card v-if="pDlg">
+        <v-card-title>Planning : {{ pDlg.name }}</v-card-title>
+        <v-card-subtitle>14 prochains jours</v-card-subtitle>
+        <v-card-text>
+          <v-progress-linear v-if="pLoading" indeterminate />
+          <p v-else-if="!pRows.length" class="text-medium-emphasis">Aucune réservation : la ressource est libre.</p>
+          <ul v-else class="zk-res__plan" data-test="planning">
+            <li v-for="b in pRows" :key="b.id">
+              <strong>{{ fmtRange(b.start, b.end) }}</strong>
+              <v-chip v-if="b.status === 'pending'" size="x-small" color="warning" variant="tonal" class="ml-2">En attente</v-chip>
+              <div class="text-caption text-medium-emphasis">{{ b.title ? `${b.title} · ${b.organizer}` : 'Occupée' }}</div>
+            </li>
+          </ul>
+        </v-card-text>
+        <v-card-actions><v-spacer /><v-btn @click="pDlg = null">Fermer</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- Dialogue ressource -->
     <v-dialog v-model="rDlg" max-width="640" scrollable>
@@ -388,6 +519,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
   &__head { margin-bottom: 20px; }
   &__bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
   &__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+  &__plan { list-style: none; padding: 0; margin: 0; li { padding: 8px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08); } }
   &__table { border: 1px solid rgba(var(--v-theme-on-surface), 0.12); border-radius: 12px; }
 }
 </style>

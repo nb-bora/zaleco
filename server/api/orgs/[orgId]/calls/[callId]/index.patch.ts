@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { MAX_RESOURCES_PER_MEETING } from '../../../../../../shared/utils/bookings.ts'
+import { bookingsOf, mailNotices, slotOf, syncBookings, type Notice } from '../../../../../utils/bookings'
 import { loadSeries, mailSeries, seriesOccurrences, seriesPeople } from '../../../../../utils/series'
 
 const Body = z.object({
@@ -7,6 +9,8 @@ const Body = z.object({
   scheduledAt: z.string().datetime({ offset: true }).optional(),
   durationMin: z.number().int().min(5).max(720).optional(),
   inviteeIds: z.array(z.string().uuid()).max(MAX_INVITEES).optional(),
+  /** Ressources voulues pour cette réunion (ou cette occurrence) : celles qui manquent sont demandées, les autres libérées. */
+  resourceIds: z.array(z.string().uuid()).max(MAX_RESOURCES_PER_MEETING).optional(),
 }).refine(b => Object.keys(b).length > 0, { message: 'Rien à modifier.' })
 
 // Modifie une réunion planifiée (organisateur ou administrateur) : les invités reçoivent la mise à jour avec un agenda à jour,
@@ -17,6 +21,7 @@ export default defineEventHandler(async (event) => {
   const callId = uuidParam(event, 'callId')
   const { user, role } = await requireMember(event, orgId)
   const body = await parseBody(event, Body)
+  const notices: Notice[] = []
 
   const out = await withOrg(orgId, async (tx) => {
     const [c] = await tx`SELECT * FROM calls WHERE id = ${callId} FOR UPDATE`
@@ -42,13 +47,17 @@ export default defineEventHandler(async (event) => {
 
     const changed = moved || changedFields
     const organizer = await personById(tx, c.created_by)
+    // Horaire ou durée changés : chaque ressource réservée décide de nouveau (conflit, approbation) selon sa politique.
+    const retimed = moved || (body.durationMin !== undefined && body.durationMin !== c.duration_min)
+    await syncBookings(tx, orgId, organizer, [slotOf(u as any)], notices, { wanted: body.resourceIds, retimed: retimed ? new Set([callId]) : undefined })
+    const bookings = (await bookingsOf(tx, [callId])).get(callId) ?? []
 
     if (c.series_id) {
       await audit(tx, { orgId, actorId: user.id, action: 'call.occurrence_updated', target: callId, meta: { series: c.series_id } })
       const series = await loadSeries(tx, c.series_id)
       return {
         kind: 'series' as const, changed, series: series!, rows: await seriesOccurrences(tx, c.series_id), organizer,
-        who: await seriesPeople(tx, orgId, c.series_id), occurrence: u,
+        who: await seriesPeople(tx, orgId, c.series_id), occurrence: u, bookings,
       }
     }
 
@@ -64,15 +73,16 @@ export default defineEventHandler(async (event) => {
     }
     const stay = await orgPeople(tx, orgId, [...before].filter(id => !removed.some(r => r.id === id)))
     await audit(tx, { orgId, actorId: user.id, action: 'call.updated', target: callId })
-    return { kind: 'single' as const, call: u as unknown as MeetingRow, organizer, added, removed, stay, changed, row: u }
+    return { kind: 'single' as const, call: u as unknown as MeetingRow, organizer, added, removed, stay, changed, row: u, bookings }
   })
 
+  mailNotices(event, notices)
   if (out.kind === 'series') {
     if (out.changed) mailSeries(event, out.series, out.rows, out.organizer, out.who, 'update', out.occurrence as any)
-    return toCall(out.occurrence)
+    return { ...toCall(out.occurrence), bookings: out.bookings }
   }
   if (out.changed) mailInvitees(event, out.call, out.organizer, out.stay, 'update')
   mailInvitees(event, out.call, out.organizer, out.added, 'new')
   mailInvitees(event, out.call, out.organizer, out.removed, 'cancel')
-  return toCall(out.row!)
+  return { ...toCall(out.row!), bookings: out.bookings }
 })
