@@ -305,6 +305,22 @@ export const mails = {
     })
   },
 
+  /** Reprise de l'agenda d'une personne qui quitte l'organisation : réunions à venir confiées au nouvel organisateur. */
+  calendarHandover(name: string, fromName: string, items: { title: string, start: Date }[], total: number, tz: string) {
+    return compose(`Vous reprenez les réunions de ${fromName}`, {
+      preheader: `${total} réunion(s) à venir vous sont confiées.`,
+      category: CATEGORIES.meeting,
+      title: `Vous êtes désormais organisateur de ${total} réunion${total > 1 ? 's' : ''}`,
+      blocks: [
+        hello(name),
+        p(h`Les réunions à venir de <strong>${fromName}</strong> qui comptent des invités ou des salles vous sont confiées. Vous en êtes maintenant l'organisateur : vous pouvez les modifier ou les annuler.`),
+        details(items.slice(0, 15).map(i => [frenchDate(i.start, tz), i.title] as [string, string])),
+        ...(total > items.length ? [p(h`… et ${total - items.length} autre(s).`)] : []),
+      ],
+      reason: 'Vous recevez cet e-mail car un administrateur vous a confié ces réunions.',
+    })
+  },
+
   /** Planning du jour d'une ressource, aux gestionnaires abonnés. */
   resourceDaily(name: string, resource: string, items: { start: Date, end: Date, title: string, organizer: string }[], tz: string) {
     const day = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'full', timeZone: tz }).format(items[0]!.start)

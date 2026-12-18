@@ -276,6 +276,7 @@ async function resendInvite(id: string) {
 interface Prefs { margin: BufferMode, autoAdd: AutoAdd, shareLevel: AgendaShare, timeInsights: boolean, own: { margin: BufferMode | null, autoAdd: AutoAdd | null, shareLevel: AgendaShare | null, timeInsights: boolean | null } }
 interface OrgCal { defaultDurationMin: number, margin: BufferMode, autoAddDefault: AutoAdd, autoAddLocked: boolean, timeInsights: boolean, shareDefault: AgendaShare, archiveEmail: string | null, releaseUnused: boolean, autoreplace: boolean, workingLocation: boolean, wlBanner: WlBanner, wlRepeatDays: number, wlBannerText: string | null, me: Prefs }
 const cal = ref<OrgCal | null>(null)
+const usage = ref<{ windowHours: number, events: { used: number, limit: number }, invitations: { used: number, limit: number } } | null>(null)
 const calBusy = ref(false)
 const archiveDraft = ref('')
 const FOLLOW = '__org__'
@@ -310,6 +311,10 @@ const bannerDraft = ref('')
 const NONE = '__none__'
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+async function loadUsage() {
+  const orgId = session.currentOrg.value?.id
+  if (orgId) usage.value = await api<NonNullable<typeof usage.value>>(`/api/orgs/${orgId}/my-usage`).catch(() => null)
+}
 async function loadWl() {
   const orgId = session.currentOrg.value?.id
   if (!orgId || !cal.value?.workingLocation) { wlRows.value = []; return }
@@ -354,6 +359,20 @@ async function removeBlock(id: string) {
   try { await api(`/api/orgs/${orgId}/status-blocks/${id}`, { method: 'DELETE' }); await loadBlocks() } catch (e) { notify(errorMessage(e), 'error') }
 }
 
+// Reprise de l'agenda d'un membre qui part.
+const hv = reactive({ open: false, id: '', name: '', to: '' as string, busy: false, error: null as string | null, result: null as string | null })
+function openHandover(m: OrgMember) {
+  Object.assign(hv, { open: true, id: m.id, name: m.displayName, to: session.user.value?.id === m.id ? '' : (session.user.value?.id ?? ''), busy: false, error: null, result: null })
+}
+async function runHandover() {
+  const orgId = session.currentOrg.value?.id
+  if (!orgId) return
+  hv.busy = true; hv.error = null
+  try {
+    const r = await api<{ transferred: number, cancelled: number, left: number }>(`/api/orgs/${orgId}/members/${hv.id}/calendar-handover`, { method: 'POST', body: { transferTo: hv.to } })
+    hv.result = `${r.transferred} réunion(s) confiée(s), ${r.cancelled} annulée(s), ${r.left} participation(s) retirée(s).`
+  } catch (e) { hv.error = errorMessage(e) } finally { hv.busy = false }
+}
 // Agendas de groupe.
 interface GroupItem { id: string, name: string, description: string | null, timezone: string, visibility: 'org' | 'members', memberCount: number, myRole: string | null, canManage: boolean, canAdd: boolean }
 interface GroupMeeting { id: string, title: string, scheduledAt: string, durationMin: number, cancelled: boolean, organizer: string }
@@ -421,7 +440,7 @@ async function toggleGroup(g: GroupItem) {
     gOpen.value = g.id
   } catch (e) { notify(errorMessage(e), 'error') }
 }
-watch(tab, async (t) => { if (t === 'agenda') { await loadCal(); await Promise.all([loadWl(), loadBlocks(), loadGroups()]) } }, { immediate: true })
+watch(tab, async (t) => { if (t === 'agenda') { await loadCal(); await Promise.all([loadWl(), loadBlocks(), loadGroups(), loadUsage()]) } }, { immediate: true })
 
 // Agenda en lecture seule : le lien complet n'est affiché qu'au moment où il est créé ou renouvelé.
 const feedActive = ref(false)
@@ -563,6 +582,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               <p v-else class="zk-muted text-body-2 mt-2 mb-0">Aucun statut programmé.</p>
             </div>
 
+            <p v-if="usage" class="zk-muted text-body-2 mb-4" data-test="usage">Votre usage sur {{ usage.windowHours }} h : {{ usage.events.used }} / {{ usage.events.limit }} réunions créées, {{ usage.invitations.used }} / {{ usage.invitations.limit }} invitations.</p>
             <div class="zk-card zk-card__body mb-4" data-test="groups">
               <div class="zk-head">
                 <span class="zk-head__icon"><v-icon :icon="mdiDomain" size="20" /></span>
@@ -934,9 +954,26 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                   </div>
                   <div class="text-caption zk-muted text-truncate">{{ m.email }}</div>
                 </div>
+                <v-btn v-if="session.canManage.value && m.role !== 'owner' && (m.role !== 'admin' || session.currentOrg.value?.role === 'owner')" size="small" variant="text" data-test="handover-open" @click="openHandover(m)">Reprendre l'agenda</v-btn>
                 <v-chip size="small" :color="m.role === 'owner' ? 'secondary' : m.role === 'admin' ? 'primary' : undefined" variant="tonal">{{ roleLabel[m.role] }}</v-chip>
               </li>
             </ul>
+            <v-dialog v-model="hv.open" max-width="520">
+              <v-card>
+                <v-card-title>Reprendre l'agenda de {{ hv.name }}</v-card-title>
+                <v-card-text>
+                  <p class="text-body-2 mb-3">Ses réunions à venir qui comptent des invités ou des salles sont confiées au nouvel organisateur ; celles sans invité ni salle sont annulées sans prévenir personne. Ses salles gérées, statuts et lieux de travail sont supprimés. Les réunions passées ne changent pas. {{ hv.name }} reste membre de l'organisation.</p>
+                  <v-select v-model="hv.to" :items="members.filter(x => x.id !== hv.id)" item-title="displayName" item-value="id" label="Nouvel organisateur" data-test="handover-to" />
+                  <v-alert v-if="hv.result" type="success" variant="tonal" density="compact" data-test="handover-result">{{ hv.result }}</v-alert>
+                  <v-alert v-if="hv.error" type="error" variant="tonal" density="compact">{{ hv.error }}</v-alert>
+                </v-card-text>
+                <v-card-actions>
+                  <v-spacer />
+                  <v-btn variant="text" @click="hv.open = false">Fermer</v-btn>
+                  <v-btn color="primary" variant="flat" :loading="hv.busy" :disabled="!hv.to || !!hv.result" data-test="handover-confirm" @click="runHandover">Reprendre</v-btn>
+                </v-card-actions>
+              </v-card>
+            </v-dialog>
           </div>
         </section>
       </div>

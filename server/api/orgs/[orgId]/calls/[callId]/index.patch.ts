@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MAX_RESOURCES_PER_MEETING } from '../../../../../../shared/utils/bookings.ts'
+import { assertQuota } from '../../../../../utils/quotas'
 import { assertCanUseGroup } from '../../../../../utils/groups'
 import { bookingsOf, mailNotices, slotOf, syncBookings, type Notice } from '../../../../../utils/bookings'
 import { loadSeries, mailSeries, seriesOccurrences, seriesPeople } from '../../../../../utils/series'
@@ -72,6 +73,7 @@ export default defineEventHandler(async (event) => {
     if (body.inviteeIds) {
       const want = new Set(body.inviteeIds.map(s => s.toLowerCase()).filter(id => id !== c.created_by))
       added = await orgPeople(tx, orgId, [...want].filter(id => !before.has(id)))
+      await assertQuota(tx, c.created_by, { events: 0, invitations: added.length })
       removed = await orgPeople(tx, orgId, [...before].filter(id => !want.has(id)))
       if (added.length) await tx`INSERT INTO call_invitees ${tx(added.map(p => ({ org_id: orgId, call_id: callId, user_id: p.id })))}`
       if (removed.length) await tx`DELETE FROM call_invitees WHERE call_id = ${callId} AND user_id = ANY(${removed.map(p => p.id)}::uuid[])`

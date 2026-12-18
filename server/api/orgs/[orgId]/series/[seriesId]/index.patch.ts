@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MAX_RESOURCES_PER_MEETING } from '../../../../../../shared/utils/bookings.ts'
+import { assertQuota } from '../../../../../utils/quotas'
 import { assertCanUseGroup } from '../../../../../utils/groups'
 import { mailNotices, slotOf, syncBookings, type Notice } from '../../../../../utils/bookings'
 import { zonedParts, zonedToDate } from '../../../../../../shared/utils/timezone.ts'
@@ -69,6 +70,7 @@ export default defineEventHandler(async (event) => {
     if (body.inviteeIds) {
       const want = new Set(body.inviteeIds.map(x => x.toLowerCase()).filter(id => id !== s.created_by))
       added = await orgPeople(tx, orgId, [...want].filter(id => !before.has(id)))
+      await assertQuota(tx, s.created_by, { events: 0, invitations: added.length * ids.length })
       removed = await orgPeople(tx, orgId, [...before].filter(id => !want.has(id)))
       if (added.length) {
         const links = ids.flatMap(call_id => added.map(p => ({ org_id: orgId, call_id, user_id: p.id })))

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { MAX_OCCURRENCES } from '../../../../../shared/utils/recurrence.ts'
 import { MAX_RESOURCES_PER_MEETING } from '../../../../../shared/utils/bookings.ts'
 import { mailNotices, slotOf, syncBookings, type Notice } from '../../../../utils/bookings'
+import { assertQuota } from '../../../../utils/quotas'
 import { assertCanUseGroup } from '../../../../utils/groups'
 import { MAX_AHEAD_MS, insertSeries, planSeries, mailSeries } from '../../../../utils/series'
 
@@ -57,6 +58,7 @@ export default defineEventHandler(async (event) => {
       if (body.conversationId) await assertParticipant(tx, body.conversationId, user.id)
       if (body.groupId) await assertCanUseGroup(tx, body.groupId, user.id, role)
       const ids = [...new Set((body.inviteeIds ?? []).map(s => s.toLowerCase()))].filter(id => id !== user.id)
+      await assertQuota(tx, user.id, { events: plan.instants.length, invitations: ids.length * plan.instants.length })
       const out = await insertSeries(tx, {
         orgId, userId: user.id, plan, tz, title: body.title ?? null, description: body.description || null,
         durationMin, conversationId: body.conversationId ?? null, inviteeIds: ids,
@@ -80,6 +82,7 @@ export default defineEventHandler(async (event) => {
   const result = await withOrg(orgId, async (tx) => {
     if (body.conversationId) await assertParticipant(tx, body.conversationId, user.id)
     if (body.groupId) await assertCanUseGroup(tx, body.groupId, user.id, role)
+    await assertQuota(tx, user.id, { events: 1, invitations: scheduled ? new Set((body.inviteeIds ?? []).filter(id => id !== user.id)).size : 0 })
     // Un seul appel instantané actif par discussion : on rejoint celui qui existe plutôt que d'en créer un second.
     if (body.conversationId && !scheduled) {
       const [open] = await tx`SELECT * FROM calls WHERE conversation_id = ${body.conversationId} AND ended_at IS NULL AND scheduled_at IS NULL ORDER BY created_at DESC LIMIT 1`
