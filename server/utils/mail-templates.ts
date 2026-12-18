@@ -287,6 +287,40 @@ export const mails = {
     })
   },
 
+  /** Salle refusée pour conflit, remplacée automatiquement par une salle équivalente. */
+  resourceReplaced(name: string, original: string, replacement: string, label: string, dates: Date[], tz: string, url: string) {
+    const when = dates.length === 1 ? frenchDate(dates[0]!, tz) : `${dates.length} dates, dont le ${frenchDate(dates[0]!, tz)}`
+    return compose(`Salle remplacée : ${replacement} — ${label}`, {
+      preheader: `« ${original} » était prise : « ${replacement} » a été réservée à la place.`,
+      category: CATEGORIES.meeting,
+      title: 'Votre salle a été remplacée',
+      blocks: [
+        hello(name),
+        p(h`<strong>${original}</strong> était déjà réservée. ZALEKO a réservé <strong>${replacement}</strong> à la place, pour « ${label} ».`),
+        details([['Salle demandée', original], ['Salle réservée', replacement], ['Quand', when]]),
+        button('Voir la réunion', url),
+        small('Même bâtiment, mêmes équipements audio et vidéo, assez de places. Vous pouvez changer de salle en modifiant la réunion.'),
+      ],
+      reason: 'Vous recevez cet e-mail car vous avez demandé cette ressource pour une réunion.',
+    })
+  },
+
+  /** Planning du jour d'une ressource, aux gestionnaires abonnés. */
+  resourceDaily(name: string, resource: string, items: { start: Date, end: Date, title: string, organizer: string }[], tz: string) {
+    const day = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'full', timeZone: tz }).format(items[0]!.start)
+    return compose(`Planning du jour : ${resource}`, {
+      preheader: `${items.length} réservation(s) aujourd'hui.`,
+      category: CATEGORIES.meeting,
+      title: `Planning de « ${resource} »`,
+      blocks: [
+        hello(name),
+        p(h`Voici les réservations de <strong>${resource}</strong> pour le ${day} (heure de ${cityOf(tz)}).`),
+        details(items.map(i => [`${shortTime(i.start, tz)} – ${shortTime(i.end, tz)}`, `${i.title} · ${i.organizer}`] as [string, string])),
+      ],
+      reason: 'Vous recevez cet e-mail car vous avez demandé le planning quotidien de cette ressource.',
+    })
+  },
+
   /** Demande d'approbation envoyée aux gestionnaires d'une ressource. */
   resourceApproval(name: string, byName: string, resource: string, label: string, dates: Date[], tz: string, url: string) {
     const when = dates.length === 1 ? frenchDate(dates[0]!, tz) : `${dates.length} dates, dont le ${frenchDate(dates[0]!, tz)}`

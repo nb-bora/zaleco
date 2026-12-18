@@ -48,7 +48,8 @@ export interface ResourceView {
   features: { id: string, name: string, kind: FeatureKind }[], createdAt: string
   autoAccept: 'conflict_free' | 'all' | 'manual', shareLevel: 'free_busy' | 'details'
   managers: { id: string, displayName: string }[]
-  notify?: { scheduled: boolean, changed: boolean, cancelled: boolean }
+  notify?: { scheduled: boolean, changed: boolean, cancelled: boolean, daily: boolean }
+  exemptRelease?: boolean
 }
 
 export const SOFT = { resourceName: 45, floorName: 15, floorSection: 15 }
@@ -76,7 +77,8 @@ export function toResourceView(r: Record<string, any>, admin: boolean): Resource
   }
   if (admin) {
     view.description = r.description ?? null
-    view.notify = { scheduled: !!r.notify_scheduled, changed: !!r.notify_changed, cancelled: !!r.notify_cancelled }
+    view.notify = { scheduled: !!r.notify_scheduled, changed: !!r.notify_changed, cancelled: !!r.notify_cancelled, daily: !!r.notify_daily }
+    view.exemptRelease = !!r.exempt_release
   }
   return view
 }

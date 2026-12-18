@@ -19,7 +19,7 @@ export const MAX_SERIES_CONFLICTS = 8
 /** Ressources réservables dans une même réunion. */
 export const MAX_RESOURCES_PER_MEETING = 20
 
-export interface SlotDecision { status: BookingStatus, reason: string | null }
+export interface SlotDecision { status: BookingStatus, reason: string | null, conflict?: boolean }
 
 /**
  * Décide du sort de chaque date demandée pour UNE ressource.
@@ -33,10 +33,15 @@ export function decideSlots(policy: AutoAccept, conflicts: boolean[]): SlotDecis
   if (policy === 'all') return conflicts.map(() => ({ status: 'accepted', reason: null }))
   if (policy === 'manual') return conflicts.map(() => ({ status: 'pending', reason: null }))
   const c = conflicts.filter(Boolean).length
-  if (n === 1) return [c ? { status: 'declined', reason: 'Déjà réservée sur ce créneau.' } : { status: 'accepted', reason: null }]
+  if (n === 1) return [c ? { status: 'declined', reason: 'Déjà réservée sur ce créneau.', conflict: true } : { status: 'accepted', reason: null }]
   if (c === 0) return conflicts.map(() => ({ status: 'accepted', reason: null }))
   if (c <= MAX_SERIES_CONFLICTS && c * 2 <= n) {
-    return conflicts.map(x => (x ? { status: 'declined', reason: 'Déjà réservée à cette date.' } : { status: 'accepted', reason: null }))
+    return conflicts.map(x => (x ? { status: 'declined', reason: 'Déjà réservée à cette date.', conflict: true } : { status: 'accepted', reason: null }))
   }
   return conflicts.map(() => ({ status: 'declined', reason: `Série refusée : ${c} date(s) sur ${n} sont déjà réservées (au plus ${MAX_SERIES_CONFLICTS}, et pas plus de la moitié).` }))
 }
+
+/** Règles du remplacement automatique d'une salle refusée (même bâtiment, mêmes équipements audio/vidéo, taille raisonnable). */
+export const REPLACE_MAX_CAPACITY = 70
+/** Libération automatique : salles de 20 places ou plus et réunions de plus de 4 h exclues ; trop tard à moins de 10 min du début. */
+export const RELEASE_RULES = { minLeadMin: 10, maxDurationMin: 240, maxCapacity: 19 }

@@ -3,18 +3,18 @@
 // dans la transaction, sous verrou sur la ressource : deux réunions simultanées ne peuvent pas prendre la même salle.
 import type { H3Event } from 'h3'
 import type { Tx } from './db'
-import { MAX_RESOURCES_PER_MEETING, decideSlots, type AutoAccept, type BookingStatus } from '../../shared/utils/bookings.ts'
+import { MAX_RESOURCES_PER_MEETING, REPLACE_MAX_CAPACITY, RELEASE_RULES, decideSlots, type AutoAccept, type BookingStatus } from '../../shared/utils/bookings.ts'
 import { loadResources, toResourceView } from './resources'
 import { personById, DEFAULT_DURATION_MIN, type Person } from './meetings'
 import { mails } from './mail-templates'
 
 export interface Slot { callId: string, start: Date, end: Date, title: string | null }
-export interface BookingView { id: string, resourceId: string | null, name: string, status: BookingStatus, reason: string | null }
+export interface BookingView { id: string, resourceId: string | null, name: string, status: BookingStatus, reason: string | null, autoAction: 'released' | 'replaced' | null, replacedName: string | null }
 export interface Notice {
-  kind: 'declined' | 'approval' | 'accepted' | 'refused' | 'scheduled' | 'changed' | 'cancelled'
+  kind: 'declined' | 'approval' | 'accepted' | 'refused' | 'scheduled' | 'changed' | 'cancelled' | 'replaced'
   to: Person[], resource: string, label: string, dates: Date[], by: Person, reason?: string | null
 }
-export interface ResourceOutcome { resourceId: string, name: string, policy: AutoAccept, outcomes: { callId: string, status: BookingStatus, reason: string | null }[] }
+export interface ResourceOutcome { resourceId: string, name: string, policy: AutoAccept, outcomes: { callId: string, status: BookingStatus, reason: string | null, replacedBy?: string }[] }
 
 const labelOf = (title: string | null) => title ?? 'Réunion ZALEKO'
 export const slotOf = (c: Record<string, any>): Slot => {
@@ -48,6 +48,37 @@ async function noticeManagers(tx: Tx, orgId: string, notices: Notice[], kind: 's
   if (to.length) notices.push({ kind, to, resource: name, label, dates, by })
 }
 
+/** Réglages d'agenda de l'organisation courante (valeurs par défaut tant que rien n'a été enregistré). */
+export async function calendarSettings(tx: Tx) {
+  const [r] = await tx`SELECT release_unused, autoreplace FROM calendar_settings`
+  return { releaseUnused: !!r?.release_unused, autoreplace: r ? !!r.autoreplace : true }
+}
+
+/**
+ * Salle équivalente pour une date refusée pour conflit : même bâtiment, au moins les mêmes équipements audio/vidéo,
+ * assez de places mais de taille raisonnable (au plus 70 places, et au plus le double du besoin ou une fois et demie la salle d'origine), libre sur le créneau, pas « sur approbation ».
+ * La plus petite salle convenable gagne. Les salles verrouillées par une autre réservation en cours sont écartées plutôt qu'attendues.
+ */
+async function findAlternative(tx: Tx, orig: Record<string, any>, slot: Slot, people: number, taken: Set<string>) {
+  const av = ((orig.features ?? []) as { id: string, kind: string }[]).filter(f => f.kind !== 'other').map(f => f.id)
+  const need = Math.max(people, 1)
+  const cands = await tx`
+    SELECT r.id FROM resources r
+     WHERE r.id <> ${orig.id} AND r.category = 'conference_room' AND r.building_id = ${orig.building_id}
+       AND r.capacity >= ${need} AND r.capacity <= ${REPLACE_MAX_CAPACITY} AND r.capacity <= ${Math.max(need * 2, Math.ceil(orig.capacity * 1.5))}
+       AND r.auto_accept <> 'manual' AND r.id <> ALL(${[...taken]}::uuid[])
+       AND (cardinality(${av}::uuid[]) = 0 OR (SELECT count(*) FROM resource_feature_links l WHERE l.resource_id = r.id AND l.feature_id = ANY(${av}::uuid[])) = cardinality(${av}::uuid[]))
+     ORDER BY r.capacity, r.name LIMIT 8`
+  for (const c of cands) {
+    const [lock] = await tx`SELECT id, auto_accept FROM resources WHERE id = ${c.id} FOR UPDATE SKIP LOCKED`
+    if (!lock) continue
+    if (lock.auto_accept === 'conflict_free' && (await conflictingCalls(tx, c.id, slot.start, slot.end, slot.callId)).length) continue
+    const [row] = await loadResources(tx, { id: c.id })
+    return { id: c.id as string, name: toResourceView(row!, false).autoName }
+  }
+  return null
+}
+
 /**
  * Demande des ressources pour des dates (une réunion, ou toutes les occurrences d'une série).
  * Chaque ressource applique SA politique : le résultat peut donc être « accepté », « en attente » ou « refusé » ressource par ressource.
@@ -61,6 +92,14 @@ export async function requestBookings(
   const locked = await tx`SELECT id FROM resources WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`
   if (locked.length !== ids.length) throw createError({ statusCode: 400, message: 'Ressource inconnue.', data: { field: 'resourceIds' } })
 
+  const settings = await calendarSettings(tx)
+  const callIds = [...new Set(todo.flatMap(r => r.slots.map(s => s.callId)))]
+  const people = new Map<string, number>()
+  for (const r of await tx`SELECT call_id, count(*)::int AS n FROM call_invitees WHERE call_id = ANY(${callIds}::uuid[]) GROUP BY call_id`) people.set(r.call_id, Number(r.n) + 1)
+  // Ressources déjà prises par chaque réunion (existantes ou demandées ensemble) : un remplacement ne doublonne jamais une autre.
+  const used = new Map<string, Set<string>>()
+  for (const r of await tx`SELECT call_id, resource_id FROM call_resources WHERE call_id = ANY(${callIds}::uuid[]) AND resource_id IS NOT NULL`) used.set(r.call_id, new Set([...(used.get(r.call_id) ?? []), r.resource_id]))
+  for (const r of todo) for (const sl of r.slots) used.set(sl.callId, new Set([...(used.get(sl.callId) ?? []), r.resourceId]))
   const out: ResourceOutcome[] = []
   for (const req of todo.sort((a, b) => a.resourceId.localeCompare(b.resourceId))) {
     const [row] = await loadResources(tx, { id: req.resourceId })
@@ -69,16 +108,39 @@ export async function requestBookings(
     const conflicts: boolean[] = []
     for (const s of req.slots) conflicts.push((await conflictingCalls(tx, req.resourceId, s.start, s.end, s.callId)).length > 0)
     const decisions = decideSlots(policy, conflicts)
-    await tx`INSERT INTO call_resources ${tx(req.slots.map((s, i) => ({
-      org_id: orgId, call_id: s.callId, resource_id: req.resourceId, name_snapshot: name,
-      status: decisions[i]!.status, decline_reason: decisions[i]!.reason, decided_at: decisions[i]!.status === 'pending' ? null : new Date(),
-    })))}`
-    out.push({ resourceId: req.resourceId, name, policy, outcomes: req.slots.map((s, i) => ({ callId: s.callId, status: decisions[i]!.status, reason: decisions[i]!.reason })) })
+    const replacement: ({ id: string, name: string } | null)[] = []
+    for (let i = 0; i < req.slots.length; i++) {
+      const slot = req.slots[i]!
+      let alt: { id: string, name: string } | null = null
+      if (decisions[i]!.conflict && settings.autoreplace && row!.category === 'conference_room') {
+        alt = await findAlternative(tx, row!, slot, people.get(slot.callId) ?? 1, used.get(slot.callId) ?? new Set())
+        if (alt) used.set(slot.callId, new Set([...(used.get(slot.callId) ?? []), alt.id]))
+      }
+      replacement.push(alt)
+    }
+    const kept = req.slots.map((s, i) => ({ s, i })).filter(({ i }) => !replacement[i])
+    if (kept.length) {
+      await tx`INSERT INTO call_resources ${tx(kept.map(({ s, i }) => ({
+        org_id: orgId, call_id: s.callId, resource_id: req.resourceId, name_snapshot: name,
+        status: decisions[i]!.status, decline_reason: decisions[i]!.reason, decided_at: decisions[i]!.status === 'pending' ? null : new Date(),
+      })))}`
+    }
+    const swaps = req.slots.map((s, i) => ({ s, alt: replacement[i] })).filter(x => x.alt)
+    if (swaps.length) {
+      await tx`INSERT INTO call_resources ${tx(swaps.map(({ s, alt }) => ({
+        org_id: orgId, call_id: s.callId, resource_id: alt!.id, name_snapshot: alt!.name, status: 'accepted',
+        decided_at: new Date(), auto_action: 'replaced', replaced_name: name,
+      })))}`
+    }
+    out.push({ resourceId: req.resourceId, name, policy, outcomes: req.slots.map((s, i) => ({ callId: s.callId, status: decisions[i]!.status, reason: decisions[i]!.reason, ...(replacement[i] ? { replacedBy: replacement[i]!.name } : {}) })) })
 
     const label = labelOf(req.slots[0]!.title)
-    const datesOf = (st: BookingStatus) => req.slots.filter((_, i) => decisions[i]!.status === st).map(s => s.start)
+    const datesOf = (st: BookingStatus) => req.slots.filter((_, i) => decisions[i]!.status === st && !replacement[i]).map(s => s.start)
     const declined = datesOf('declined')
-    if (declined.length) notices.push({ kind: 'declined', to: [organizer], resource: name, label, dates: declined, by: organizer, reason: decisions.find(d => d.status === 'declined')!.reason })
+    if (declined.length) notices.push({ kind: 'declined', to: [organizer], resource: name, label, dates: declined, by: organizer, reason: decisions.find((d, i) => d.status === 'declined' && !replacement[i])!.reason })
+    const byAlt = new Map<string, Date[]>()
+    for (const { s, alt } of swaps) byAlt.set(alt!.name, [...(byAlt.get(alt!.name) ?? []), s.start])
+    for (const [altName, dates] of byAlt) notices.push({ kind: 'replaced', to: [organizer], resource: name, label, dates, by: organizer, reason: altName })
     const pending = datesOf('pending')
     if (pending.length) {
       const to = (await managersOf(tx, orgId, req.resourceId, true)).filter(p => p.id !== organizer.id)
@@ -148,8 +210,8 @@ export async function noticeCancelled(tx: Tx, orgId: string, organizer: Person, 
 export async function bookingsOf(tx: Tx, callIds: string[]): Promise<Map<string, BookingView[]>> {
   const map = new Map<string, BookingView[]>()
   if (!callIds.length) return map
-  const rows = await tx`SELECT id, call_id, resource_id, name_snapshot, status, decline_reason FROM call_resources WHERE call_id = ANY(${callIds}::uuid[]) ORDER BY name_snapshot`
-  for (const r of rows) map.set(r.call_id, [...(map.get(r.call_id) ?? []), { id: r.id, resourceId: r.resource_id ?? null, name: r.name_snapshot, status: r.status, reason: r.decline_reason ?? null }])
+  const rows = await tx`SELECT id, call_id, resource_id, name_snapshot, status, decline_reason, auto_action, replaced_name FROM call_resources WHERE call_id = ANY(${callIds}::uuid[]) ORDER BY name_snapshot`
+  for (const r of rows) map.set(r.call_id, [...(map.get(r.call_id) ?? []), { id: r.id, resourceId: r.resource_id ?? null, name: r.name_snapshot, status: r.status, reason: r.decline_reason ?? null, autoAction: r.auto_action ?? null, replacedName: r.replaced_name ?? null }])
   return map
 }
 
@@ -234,18 +296,28 @@ export async function decideBooking(
   return { accepted: accepted.length, declined: refused.length }
 }
 
+/** Mail d'un avis pour une personne. `base` : adresse publique de l'application. */
+function noticeMail(n: Notice, p: Person, base: string) {
+  const tz = p.timezone
+  const meetings = `${base}/reunions`
+  const approvals = `${base}/ressources?onglet=demandes`
+  return n.kind === 'declined' ? mails.resourceDeclined(p.display_name, n.resource, n.label, n.dates, n.reason ?? null, tz, meetings)
+    : n.kind === 'replaced' ? mails.resourceReplaced(p.display_name, n.resource, n.reason ?? '', n.label, n.dates, tz, meetings)
+      : n.kind === 'approval' ? mails.resourceApproval(p.display_name, n.by.display_name, n.resource, n.label, n.dates, tz, approvals)
+        : n.kind === 'accepted' || n.kind === 'refused' ? mails.resourceDecision(p.display_name, n.resource, n.label, n.dates, n.kind === 'accepted', n.reason ?? null, tz, meetings)
+          : mails.resourceNotice(p.display_name, n.kind, n.by.display_name, n.resource, n.label, n.dates, tz)
+}
+
 /** Envoie les avis rassemblés pendant la transaction (après la réponse HTTP). */
 export function mailNotices(event: H3Event, notices: Notice[]) {
   for (const n of notices) {
-    for (const p of n.to) {
-      const tz = p.timezone
-      const meetings = `${appUrl(event)}/reunions`
-      const approvals = `${appUrl(event)}/ressources?onglet=demandes`
-      const mail = n.kind === 'declined' ? mails.resourceDeclined(p.display_name, n.resource, n.label, n.dates, n.reason ?? null, tz, meetings)
-        : n.kind === 'approval' ? mails.resourceApproval(p.display_name, n.by.display_name, n.resource, n.label, n.dates, tz, approvals)
-          : n.kind === 'accepted' || n.kind === 'refused' ? mails.resourceDecision(p.display_name, n.resource, n.label, n.dates, n.kind === 'accepted', n.reason ?? null, tz, meetings)
-            : mails.resourceNotice(p.display_name, n.kind, n.by.display_name, n.resource, n.label, n.dates, tz)
-      runAfterResponse(event, sendMail(p.email, mail, { userId: p.id, template: `resource_${n.kind}` }))
-    }
+    for (const p of n.to) runAfterResponse(event, sendMail(p.email, noticeMail(n, p, appUrl(event)), { userId: p.id, template: `resource_${n.kind}` }))
+  }
+}
+
+/** Même envoi hors requête HTTP (tâche planifiée). */
+export async function sendNotices(notices: Notice[], base: string) {
+  for (const n of notices) {
+    for (const p of n.to) await sendMail(p.email, noticeMail(n, p, base), { userId: p.id, template: `resource_${n.kind}` })
   }
 }

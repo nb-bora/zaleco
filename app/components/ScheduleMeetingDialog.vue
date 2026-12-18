@@ -14,7 +14,7 @@ export interface MeetingItem {
   seriesId?: string | null, detached?: boolean
   bookings?: BookingItem[]
 }
-export interface BookingItem { id: string, resourceId: string | null, name: string, status: 'pending' | 'accepted' | 'declined', reason: string | null }
+export interface BookingItem { id: string, resourceId: string | null, name: string, status: 'pending' | 'accepted' | 'declined', reason: string | null, autoAction?: 'released' | 'replaced' | null, replacedName?: string | null }
 interface RoomItem { id: string, name: string, autoName: string, capacity: number, buildingCode: string, floorName: string, autoAccept: 'conflict_free' | 'all' | 'manual', features: { id: string, name: string }[], userDescription: string | null }
 interface OrgMember { id: string, displayName: string, email: string }
 
@@ -200,7 +200,16 @@ function toggleDay(d: number) {
   }
 }
 
-const bookingNotes = (list: BookingItem[]) => list.filter(b => b.status !== 'accepted').map(b => (b.status === 'pending' ? `${b.name} : en attente de l'accord d'un gestionnaire.` : `${b.name} : refusée. ${b.reason ?? ''}`.trim()))
+// Après une modification : ce qui n'est pas simplement « réservé » est dit à l'organisateur.
+function bookingNotes(list: BookingItem[]) {
+  const out: string[] = []
+  for (const b of list) {
+    if (b.autoAction === 'replaced') out.push(`${b.replacedName} était prise : ${b.name} a été réservée à la place.`)
+    else if (b.status === 'pending') out.push(`${b.name} : en attente de l'accord d'un gestionnaire.`)
+    else if (b.status === 'declined') out.push(`${b.name} : refusée. ${b.reason ?? ''}`.trim())
+  }
+  return out
+}
 
 async function submit() {
   const orgId = session.currentOrg.value?.id
@@ -245,9 +254,11 @@ async function submit() {
         ...(repeat.value ? { recurrence: rule.value } : {}),
         ...(resourceIds.value.length ? { resourceIds: resourceIds.value } : {}),
       }
-      const out = await api<{ bookings?: { name: string, outcomes: { status: string, reason: string | null }[] }[] }>(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
+      const out = await api<{ bookings?: { name: string, outcomes: { status: string, reason: string | null, replacedBy?: string }[] }[] }>(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
       for (const b of out.bookings ?? []) {
-        const declined = b.outcomes.filter(o => o.status === 'declined').length
+        const swapped = b.outcomes.filter(o => o.replacedBy)
+        if (swapped.length) notes.push(`${b.name} était prise : ${[...new Set(swapped.map(o => o.replacedBy))].join(', ')} a été réservée à la place${swapped.length > 1 ? ` (${swapped.length} dates)` : ''}.`)
+        const declined = b.outcomes.filter(o => o.status === 'declined' && !o.replacedBy).length
         const pending = b.outcomes.filter(o => o.status === 'pending').length
         if (declined) notes.push(`${b.name} : refusée${b.outcomes.length > 1 ? ` pour ${declined} date(s) sur ${b.outcomes.length}` : ''}. ${b.outcomes.find(o => o.reason)?.reason ?? ''}`.trim())
         else if (pending) notes.push(`${b.name} : en attente de l'accord d'un gestionnaire.`)

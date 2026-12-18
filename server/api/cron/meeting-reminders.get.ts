@@ -10,5 +10,12 @@ export default defineEventHandler(async (event) => {
   const a = Buffer.from(got)
   const b = Buffer.from(secret)
   if (!secret || a.length !== b.length || !timingSafeEqual(a, b)) throw createError({ statusCode: 401, message: 'Non autorisé' })
-  return { reminders: await sendDueReminders(appUrl(event)) }
+  const q = getQuery(event)
+  const hour = Number(q.dailyAfterHour)
+  const base = appUrl(event)
+  return {
+    reminders: await sendDueReminders(base),
+    released: await releaseUnusedRooms(base),
+    daily: await sendDailySchedules(Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : 5),
+  }
 })

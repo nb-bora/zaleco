@@ -7,6 +7,8 @@ export default defineNitroPlugin(() => {
   g.__zkReminders = setInterval(() => {
     if (!useRuntimeConfig().databaseUrl) return
     sendDueReminders().catch((e) => { console.warn('[rappels] échec :', (e as Error).message) })
+    releaseUnusedRooms().catch((e) => { console.warn('[salles] libération en échec :', (e as Error).message) })
+    sendDailySchedules().catch((e) => { console.warn('[salles] planning quotidien en échec :', (e as Error).message) })
   }, 60_000)
   g.__zkReminders.unref?.()
 })

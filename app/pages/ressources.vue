@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify } from '@mdi/js'
+import { mdiChartBoxOutline, mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify } from '@mdi/js'
 import { AUTO_ACCEPT_LABEL, SHARE_LEVEL_LABEL, type AutoAccept, type ShareLevel } from '../../shared/utils/bookings'
 import { CATEGORY_LABEL, FEATURE_KIND_LABEL, RESOURCE_LIMITS, type FeatureKind, type ResourceCategory } from '../../shared/utils/resources'
 
@@ -16,7 +16,8 @@ interface Resource {
   floorName: string, floorSection: string | null, capacity: number, userDescription: string | null, description?: string | null
   features: { id: string, name: string, kind: FeatureKind }[]
   autoAccept: AutoAccept, shareLevel: ShareLevel, managers: { id: string, displayName: string }[]
-  notify?: { scheduled: boolean, changed: boolean, cancelled: boolean }
+  notify?: { scheduled: boolean, changed: boolean, cancelled: boolean, daily: boolean }
+  exemptRelease?: boolean
 }
 interface Pending { id: string, callId: string, seriesId: string | null, resourceId: string, name: string, title: string | null, scheduledAt: string, durationMin: number, organizer: string, conflict: boolean }
 interface Issue { line: number, field?: string, message: string }
@@ -27,7 +28,7 @@ const admin = computed(() => session.canManage.value)
 const base = computed(() => `/api/orgs/${orgId.value}`)
 
 const route = useRoute()
-const tab = ref<'resources' | 'buildings' | 'features' | 'requests'>(route.query.onglet === 'demandes' ? 'requests' : 'resources')
+const tab = ref<'resources' | 'buildings' | 'features' | 'requests' | 'insights'>(route.query.onglet === 'demandes' ? 'requests' : 'resources')
 const buildings = ref<Building[]>([])
 const features = ref<Feature[]>([])
 const resources = ref<Resource[]>([])
@@ -49,6 +50,7 @@ async function loadAll() {
     [buildings.value, features.value] = await Promise.all([api<Building[]>(`${base.value}/buildings`), api<Feature[]>(`${base.value}/features`)])
     await loadResources()
     await loadPending()
+    if (admin.value) loadOrgSettings()
   } catch (e) { notify(errorMessage(e), 'error') } finally { loading.value = false }
 }
 async function loadResources() {
@@ -81,13 +83,13 @@ async function decide(p: Pending, decision: 'accept' | 'decline', scope: 'occurr
 // ------------------------------------------------------------ règles de réservation
 interface Member { id: string, displayName: string }
 const sDlg = ref<Resource | null>(null)
-const sForm = reactive({ autoAccept: 'conflict_free' as AutoAccept, shareLevel: 'free_busy' as ShareLevel, managerIds: [] as string[], notifyScheduled: false, notifyChanged: false, notifyCancelled: false })
+const sForm = reactive({ autoAccept: 'conflict_free' as AutoAccept, shareLevel: 'free_busy' as ShareLevel, managerIds: [] as string[], notifyScheduled: false, notifyChanged: false, notifyCancelled: false, notifyDaily: false, exemptRelease: false })
 const sBusy = ref(false)
 const sError = ref('')
 const members = ref<Member[]>([])
 async function openSettings(r: Resource) {
   sError.value = ''
-  Object.assign(sForm, { autoAccept: r.autoAccept, shareLevel: r.shareLevel, managerIds: r.managers.map(m => m.id), notifyScheduled: !!r.notify?.scheduled, notifyChanged: !!r.notify?.changed, notifyCancelled: !!r.notify?.cancelled })
+  Object.assign(sForm, { autoAccept: r.autoAccept, shareLevel: r.shareLevel, managerIds: r.managers.map(m => m.id), notifyScheduled: !!r.notify?.scheduled, notifyChanged: !!r.notify?.changed, notifyCancelled: !!r.notify?.cancelled, notifyDaily: !!r.notify?.daily, exemptRelease: !!r.exemptRelease })
   sDlg.value = r
   if (!members.value.length) members.value = await api<Member[]>(`${base.value}/members`).catch(() => [])
 }
@@ -113,6 +115,27 @@ const fmtRange = (a: string, b: string) => {
   const s = new Date(a); const e = new Date(b)
   return `${new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(s)} – ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(e)}`
 }
+// ------------------------------------------------------------ réglages d'agenda de l'organisation
+const orgSet = reactive({ releaseUnused: false, autoreplace: true })
+async function loadOrgSettings() { Object.assign(orgSet, await api(`${base.value}/calendar-settings`).catch(() => orgSet)) }
+async function saveOrgSettings() {
+  try { await api(`${base.value}/calendar-settings`, { method: 'PUT', body: { ...orgSet } }); notify('Réglages enregistrés') } catch (e) { notify(errorMessage(e), 'error'); await loadOrgSettings() }
+}
+
+// ------------------------------------------------------------ statistiques
+interface Insight { resourceId: string, name: string, building: string, floor: string, capacity: number, bookings: number, hoursBooked: number, utilizationPct: number, avgPeople: number | null, avgOccupancyPct: number | null, cancelled: number, declined: number, released: number, replacedIn: number }
+const isoDay = (d: Date) => d.toISOString().slice(0, 10)
+const range = reactive({ from: isoDay(new Date(Date.now() - 29 * 86_400_000)), to: isoDay(new Date()) })
+const insights = ref<Insight[]>([])
+const insLoading = ref(false)
+async function loadInsights() {
+  if (!admin.value) return
+  insLoading.value = true
+  try { insights.value = await api<Insight[]>(`${base.value}/resources/insights`, { query: { from: range.from, to: range.to } }) } catch (e) { notify(errorMessage(e), 'error') } finally { insLoading.value = false }
+}
+const insightsCsvUrl = computed(() => `${base.value}/resources/insights?from=${range.from}&to=${range.to}&format=csv`)
+watch(tab, (t) => { if (t === 'insights') loadInsights() })
+watch(() => [range.from, range.to], () => { if (tab.value === 'insights') loadInsights() })
 const policyShort: Record<AutoAccept, string> = { conflict_free: 'Automatique', all: 'Tout accepté', manual: 'Sur approbation' }
 watch(orgId, loadAll, { immediate: true })
 let t: ReturnType<typeof setTimeout>
@@ -254,6 +277,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
       <v-tab value="resources"><v-icon :icon="mdiDoorOpen" start />Ressources ({{ resources.length }})</v-tab>
       <v-tab value="buildings"><v-icon :icon="mdiDomain" start />Bâtiments ({{ buildings.length }})</v-tab>
       <v-tab value="features"><v-icon :icon="mdiToolboxOutline" start />Équipements ({{ features.length }})</v-tab>
+      <v-tab v-if="admin" value="insights" data-test="tab-insights"><v-icon :icon="mdiChartBoxOutline" start />Statistiques</v-tab>
       <v-tab v-if="admin || pending.length" value="requests" data-test="tab-requests"><v-icon :icon="mdiInboxArrowDownOutline" start />Demandes<v-badge v-if="pending.length" :content="pending.length" color="warning" inline class="ml-2" /></v-tab>
     </v-tabs>
 
@@ -269,6 +293,11 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
         <v-select v-model="f.category" :items="catItems" label="Catégorie" density="compact" hide-details variant="outlined" clearable style="max-width:190px" />
         <v-select v-model="f.features" :items="featureItems" label="Équipements" density="compact" hide-details variant="outlined" multiple chips closable-chips clearable style="min-width:200px;max-width:320px" />
       </div>
+      <v-card v-if="admin" variant="tonal" class="mb-4 pa-3" data-test="org-settings">
+        <div class="text-subtitle-2 mb-1">Automatisations des salles</div>
+        <v-switch v-model="orgSet.autoreplace" color="primary" density="compact" hide-details label="Remplacer une salle refusée pour conflit par une salle équivalente (même bâtiment, mêmes équipements audio/vidéo)" @update:model-value="saveOrgSettings" />
+        <v-switch v-model="orgSet.releaseUnused" color="primary" density="compact" hide-details label="Libérer automatiquement les salles dont tous les invités ont décliné" data-test="switch-release" @update:model-value="saveOrgSettings" />
+      </v-card>
       <div v-if="admin" class="zk-res__actions">
         <v-btn color="primary" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
         <v-btn variant="tonal" :prepend-icon="mdiUpload" @click="pickFile('resources')">Importer un CSV</v-btn>
@@ -349,6 +378,28 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
       </v-table>
     </section>
 
+    <!-- Statistiques d'usage -->
+    <section v-if="admin" v-show="tab === 'insights'">
+      <div class="zk-res__bar">
+        <v-text-field v-model="range.from" type="date" label="Du" density="compact" hide-details variant="outlined" style="max-width:170px" />
+        <v-text-field v-model="range.to" type="date" label="Au (inclus)" density="compact" hide-details variant="outlined" style="max-width:170px" />
+        <v-btn variant="tonal" :prepend-icon="mdiDownload" :href="insightsCsvUrl" download data-test="insights-csv">Exporter en CSV</v-btn>
+      </div>
+      <p class="text-caption text-medium-emphasis mb-3">Réservations acceptées des réunions non annulées de la période, passées ou à venir. Taux d'utilisation : heures réservées sur les heures ouvrées (lundi–vendredi, 8 h par jour).</p>
+      <v-progress-linear v-if="insLoading" indeterminate class="mb-2" />
+      <EmptyState v-else-if="!insights.length" :icon="mdiChartBoxOutline" title="Aucune donnée" text="Ajoutez des ressources puis réservez-les depuis une réunion." />
+      <v-table v-else density="comfortable" class="zk-res__table">
+        <thead><tr><th>Ressource</th><th>Réservations</th><th>Heures</th><th>Utilisation</th><th>Occupation</th><th>Annulées</th><th>Refusées</th><th>Libérées</th></tr></thead>
+        <tbody>
+          <tr v-for="i in insights" :key="i.resourceId" data-test="insight-row">
+            <td class="font-weight-medium">{{ i.name }}</td><td>{{ i.bookings }}</td><td>{{ i.hoursBooked }}</td>
+            <td>{{ i.utilizationPct }} %</td><td>{{ i.avgOccupancyPct === null ? '—' : `${i.avgOccupancyPct} %` }}</td>
+            <td>{{ i.cancelled }}</td><td>{{ i.declined }}</td><td>{{ i.released }}</td>
+          </tr>
+        </tbody>
+      </v-table>
+    </section>
+
     <!-- Demandes de réservation -->
     <section v-show="tab === 'requests'">
       <EmptyState v-if="!pending.length" :icon="mdiInboxArrowDownOutline" title="Aucune demande en attente" text="Les réservations des ressources « sur approbation » arrivent ici." />
@@ -390,6 +441,9 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
           <v-switch v-model="sForm.notifyScheduled" label="Réservation créée" density="compact" hide-details color="primary" />
           <v-switch v-model="sForm.notifyChanged" label="Réservation modifiée" density="compact" hide-details color="primary" />
           <v-switch v-model="sForm.notifyCancelled" label="Réservation annulée" density="compact" hide-details color="primary" />
+          <v-switch v-model="sForm.notifyDaily" label="Planning du jour (une fois par jour)" density="compact" hide-details color="primary" />
+          <p class="text-subtitle-2 mt-3 mb-1">Libération automatique</p>
+          <v-switch v-model="sForm.exemptRelease" label="Ne jamais libérer cette ressource automatiquement" density="compact" hide-details color="primary" />
         </v-card-text>
         <v-card-actions><v-spacer /><v-btn @click="sDlg = null">Annuler</v-btn><v-btn color="primary" variant="flat" :loading="sBusy" data-test="save-settings" @click="saveSettings">Enregistrer</v-btn></v-card-actions>
       </v-card>
