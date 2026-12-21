@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiChartBoxOutline, mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify, mdiAccountGroupOutline, mdiLightningBoltOutline, mdiCheckCircleOutline, mdiAccountCheckOutline, mdiInformationOutline, mdiFlashOutline, mdiStairs, mdiTagOutline, mdiPuzzleOutline, mdiCalendarMonthOutline, mdiVideoOutline, mdiPhoneOutline, mdiMonitor, mdiPresentation, mdiWheelchairAccessibility, mdiProjector, mdiDotsVertical, mdiViewGridOutline, mdiFormatListBulleted, mdiFilterRemoveOutline, mdiMapMarkerOutline, mdiMicrophoneOutline, mdiWifi } from '@mdi/js'
+import { mdiChartBoxOutline, mdiCogOutline, mdiCalendarClock, mdiInboxArrowDownOutline, mdiPlus, mdiPencilOutline, mdiTrashCanOutline, mdiUpload, mdiDownload, mdiDoorOpen, mdiDomain, mdiToolboxOutline, mdiAlertCircleOutline, mdiMagnify, mdiAccountGroupOutline, mdiLightningBoltOutline, mdiCheckCircleOutline, mdiAccountCheckOutline, mdiInformationOutline, mdiFlashOutline, mdiStairs, mdiTagOutline, mdiPuzzleOutline, mdiCalendarMonthOutline, mdiVideoOutline, mdiPhoneOutline, mdiMonitor, mdiPresentation, mdiWheelchairAccessibility, mdiProjector, mdiDotsVertical, mdiViewGridOutline, mdiFormatListBulleted, mdiFilterRemoveOutline, mdiMapMarkerOutline, mdiMicrophoneOutline, mdiWifi, mdiClockOutline, mdiCloseCircleOutline, mdiCheck, mdiClose, mdiRepeat, mdiAccountOutline, mdiChevronRight, mdiShapeOutline, mdiTextBoxOutline, mdiLockOutline, mdiPound, mdiCityVariantOutline, mdiMapOutline, mdiMailboxOutline, mdiEarth, mdiCrosshairsGps, mdiCompassOutline, mdiRename } from '@mdi/js'
 import { AUTO_ACCEPT_LABEL, SHARE_LEVEL_LABEL, type AutoAccept, type ShareLevel } from '../../shared/utils/bookings'
 import { CATEGORY_LABEL, FEATURE_KIND_LABEL, RESOURCE_LIMITS, type FeatureKind, type ResourceCategory } from '../../shared/utils/resources'
 
@@ -133,6 +133,17 @@ async function loadInsights() {
   insLoading.value = true
   try { insights.value = await api<Insight[]>(`${base.value}/resources/insights`, { query: { from: range.from, to: range.to } }) } catch (e) { notify(errorMessage(e), 'error') } finally { insLoading.value = false }
 }
+const insTotals = computed(() => {
+  const l = insights.value
+  const sum = (k: 'bookings' | 'hoursBooked' | 'cancelled' | 'declined') => l.reduce((a, i) => a + i[k], 0)
+  return {
+    bookings: sum('bookings'),
+    hours: Math.round(sum('hoursBooked') * 10) / 10,
+    avgUse: l.length ? Math.round(l.reduce((a, i) => a + i.utilizationPct, 0) / l.length) : 0,
+    lost: sum('cancelled') + sum('declined'),
+  }
+})
+const useTone = (pct: number) => (pct >= 70 ? 'is-high' : pct >= 30 ? 'is-mid' : 'is-low')
 const insightsCsvUrl = computed(() => `${base.value}/resources/insights?from=${range.from}&to=${range.to}&format=csv`)
 watch(tab, (t) => { if (t === 'insights') loadInsights() })
 watch(() => [range.from, range.to], () => { if (tab.value === 'insights') loadInsights() })
@@ -305,6 +316,12 @@ async function runImport() {
 }
 const exportUrl = (kind: 'resources' | 'buildings') => `${base.value}/${kind}/export`
 
+// Champs des formulaires : contour, espacement géré par la grille .zk-form.
+const formDefaults = {
+  VTextField: { variant: 'outlined', density: 'comfortable', hideDetails: 'auto' },
+  VSelect: { variant: 'outlined', density: 'comfortable', hideDetails: 'auto' },
+  VTextarea: { variant: 'outlined', density: 'comfortable', hideDetails: 'auto' },
+}
 const catItems = Object.entries(CATEGORY_LABEL).map(([value, title]) => ({ value, title }))
 const kindItems = Object.entries(FEATURE_KIND_LABEL).map(([value, title]) => ({ value, title }))
 const buildingItems = computed(() => buildings.value.map(b => ({ value: b.id, title: b.name ? `${b.name} (${b.code})` : b.code })))
@@ -313,35 +330,50 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
 
 <template>
   <div class="zk-res">
-    <header class="zk-res__head">
-      <div class="zk-res__title">
-        <div class="zk-res__badge" aria-hidden="true"><v-icon :icon="mdiDomain" size="24" /></div>
-        <div class="min-w-0">
-          <h1 class="zk-res__h1">Salles et ressources</h1>
-          <p class="zk-res__lead">Réservez une salle ou un équipement depuis n'importe quelle réunion.</p>
-          <div class="zk-res__statrow">
-            <dl class="zk-res__stats" aria-label="Récapitulatif">
-              <div><dt>ressource{{ counts.rooms > 1 ? 's' : '' }}</dt><dd class="zk-tabular">{{ counts.rooms }}</dd></div>
-              <div><dt>bâtiment{{ counts.buildings > 1 ? 's' : '' }}</dt><dd class="zk-tabular">{{ counts.buildings }}</dd></div>
-            </dl>
-            <button v-if="counts.pending" type="button" class="zk-res__pendlink" @click="tab = 'requests'">
-              <strong class="zk-tabular">{{ counts.pending }}</strong> demande{{ counts.pending > 1 ? 's' : '' }} à traiter
-            </button>
+    <header class="zk-res__hero">
+      <div class="zk-res__head">
+        <div class="zk-res__title">
+          <div class="zk-res__badge" aria-hidden="true"><v-icon :icon="mdiDomain" size="28" /></div>
+          <div class="min-w-0">
+            <p class="zk-eyebrow mb-1">Catalogue</p>
+            <h1 class="zk-res__h1">Salles et ressources</h1>
+            <p class="zk-res__lead">Réservez une salle ou un équipement depuis n'importe quelle réunion.</p>
           </div>
         </div>
+        <div v-if="admin" class="zk-res__cta">
+          <v-btn color="primary" rounded="pill" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
+          <v-menu location="bottom end">
+            <template #activator="{ props: mp }">
+              <v-btn v-bind="mp" variant="outlined" rounded="pill" :icon="mdiDotsVertical" aria-label="Importer ou exporter" />
+            </template>
+            <v-list density="comfortable" min-width="220">
+              <v-list-item :prepend-icon="mdiUpload" title="Importer un CSV" @click="pickFile('resources')" />
+              <v-list-item :prepend-icon="mdiDownload" title="Exporter en CSV" :href="exportUrl('resources')" download />
+            </v-list>
+          </v-menu>
+        </div>
       </div>
-      <div v-if="admin" class="zk-res__cta">
-        <v-btn color="primary" rounded="lg" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
-        <v-menu location="bottom end">
-          <template #activator="{ props: mp }">
-            <v-btn v-bind="mp" variant="outlined" rounded="lg" :icon="mdiDotsVertical" aria-label="Importer ou exporter" />
-          </template>
-          <v-list density="comfortable" min-width="220">
-            <v-list-item :prepend-icon="mdiUpload" title="Importer un CSV" @click="pickFile('resources')" />
-            <v-list-item :prepend-icon="mdiDownload" title="Exporter en CSV" :href="exportUrl('resources')" download />
-          </v-list>
-        </v-menu>
-      </div>
+      <ul class="zk-res__facts" aria-label="Récapitulatif">
+        <li class="zk-res__fact">
+          <span class="zk-res__ficon" aria-hidden="true"><v-icon :icon="mdiDoorOpen" size="22" /></span>
+          <div class="zk-res__ftxt"><strong class="zk-tabular">{{ counts.rooms }}</strong><span>ressource{{ counts.rooms > 1 ? 's' : '' }}</span></div>
+        </li>
+        <li class="zk-res__fact">
+          <span class="zk-res__ficon" aria-hidden="true"><v-icon :icon="mdiDomain" size="22" /></span>
+          <div class="zk-res__ftxt"><strong class="zk-tabular">{{ counts.buildings }}</strong><span>bâtiment{{ counts.buildings > 1 ? 's' : '' }}</span></div>
+        </li>
+        <li class="zk-res__fact">
+          <span class="zk-res__ficon" aria-hidden="true"><v-icon :icon="mdiToolboxOutline" size="22" /></span>
+          <div class="zk-res__ftxt"><strong class="zk-tabular">{{ features.length }}</strong><span>équipement{{ features.length > 1 ? 's' : '' }}</span></div>
+        </li>
+        <li class="zk-res__fact zk-res__fact--pend">
+          <component :is="counts.pending ? 'button' : 'div'" class="zk-res__factin" :class="{ 'is-active': counts.pending }" :type="counts.pending ? 'button' : undefined" @click="counts.pending && (tab = 'requests')">
+            <span class="zk-res__ficon zk-res__ficon--warn" aria-hidden="true"><v-icon :icon="mdiInboxArrowDownOutline" size="22" /></span>
+            <div class="zk-res__ftxt"><strong class="zk-tabular">{{ counts.pending }}</strong><span>demande{{ counts.pending > 1 ? 's' : '' }} à traiter</span></div>
+            <v-icon v-if="counts.pending" :icon="mdiChevronRight" size="20" class="zk-res__fgo" />
+          </component>
+        </li>
+      </ul>
     </header>
 
     <v-alert v-if="!admin" type="info" variant="tonal" class="mb-4" density="comfortable">Vous consultez le catalogue. Seuls les propriétaires et administrateurs peuvent le modifier.</v-alert>
@@ -359,7 +391,10 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
     <!-- Ressources -->
     <section v-show="tab === 'resources'">
       <v-card v-if="admin" flat class="zk-res__auto" data-test="org-settings">
-        <div class="zk-res__auto-head"><v-icon :icon="mdiFlashOutline" size="18" /><span>Automatisations</span></div>
+        <div class="zk-res__auto-head">
+          <span class="zk-res__ficon zk-res__ficon--sm" aria-hidden="true"><v-icon :icon="mdiFlashOutline" size="20" /></span>
+          <div><div class="zk-res__auto-title">Automatisations</div><div class="zk-res__auto-sub">S'appliquent à toutes les ressources de l'organisation.</div></div>
+        </div>
         <div class="zk-res__auto-sw">
           <v-switch v-model="orgSet.autoreplace" color="primary" density="compact" hide-details label="Remplacer une salle refusée par une salle équivalente" @update:model-value="saveOrgSettings" />
           <v-switch v-model="orgSet.releaseUnused" color="primary" density="compact" hide-details label="Libérer les salles dont tous les invités ont décliné" data-test="switch-release" @update:model-value="saveOrgSettings" />
@@ -406,15 +441,15 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
         </svg>
         <h2 class="zk-res__empty-title">{{ filtersActive ? 'Aucun résultat' : 'Aucune ressource' }}</h2>
         <p class="zk-res__empty-text">{{ filtersActive ? 'Aucune ressource ne correspond à ces critères.' : buildings.length ? 'Ajoutez vos salles et équipements pour les rendre réservables.' : 'Créez un bâtiment, puis ajoutez vos salles.' }}</p>
-        <v-btn v-if="filtersActive" variant="tonal" rounded="lg" :prepend-icon="mdiFilterRemoveOutline" @click="resetFilters">Réinitialiser les filtres</v-btn>
-        <v-btn v-else-if="admin && buildings.length" color="primary" rounded="lg" :prepend-icon="mdiPlus" @click="openResource()">Ajouter une ressource</v-btn>
-        <v-btn v-else-if="admin" color="primary" rounded="lg" :prepend-icon="mdiDomain" @click="tab = 'buildings'; openBuilding()">Créer un bâtiment</v-btn>
+        <v-btn v-if="filtersActive" variant="tonal" rounded="pill" :prepend-icon="mdiFilterRemoveOutline" @click="resetFilters">Réinitialiser les filtres</v-btn>
+        <v-btn v-else-if="admin && buildings.length" color="primary" rounded="pill" :prepend-icon="mdiPlus" @click="openResource()">Ajouter une ressource</v-btn>
+        <v-btn v-else-if="admin" color="primary" rounded="pill" :prepend-icon="mdiDomain" @click="tab = 'buildings'; openBuilding()">Créer un bâtiment</v-btn>
       </div>
 
       <template v-else>
         <section v-for="g in grouped" :key="g.building?.id ?? 'x'" class="zk-res__group">
           <h2 v-if="grouped.length > 1 || view === 'list'" class="zk-res__ghead">
-            <v-icon :icon="mdiDomain" size="18" /><span class="zk-res__gname">{{ buildingLabel(g.building) }}</span>
+            <span class="zk-res__gicon" aria-hidden="true"><v-icon :icon="mdiDomain" size="16" /></span><span class="zk-res__gname">{{ buildingLabel(g.building) }}</span>
             <span v-if="buildingPlace(g.building)" class="zk-res__gplace"><v-icon :icon="mdiMapMarkerOutline" size="14" /> {{ buildingPlace(g.building) }}</span>
             <span class="zk-res__gcount">{{ g.items.length }}</span>
           </h2>
@@ -441,7 +476,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
               </ul>
               <p v-if="r.managers.length" class="zk-room__managers"><v-icon :icon="mdiAccountCheckOutline" size="14" /> {{ r.managers.map(m => m.displayName).join(', ') }}</p>
               <footer class="zk-room__foot">
-                <v-btn size="small" variant="tonal" color="primary" rounded="lg" :prepend-icon="mdiCalendarMonthOutline" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)">Planning</v-btn>
+                <v-btn size="small" variant="tonal" color="primary" rounded="pill" :prepend-icon="mdiCalendarMonthOutline" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)">Planning</v-btn>
                 <v-menu v-if="admin" location="bottom end">
                   <template #activator="{ props: mp }"><v-btn v-bind="mp" :icon="mdiDotsVertical" size="small" variant="text" :aria-label="`Actions pour ${r.name}`" data-test="resource-menu" /></template>
                   <v-list density="compact" min-width="210">
@@ -483,97 +518,154 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
     </section>
     <!-- Bâtiments -->
     <section v-show="tab === 'buildings'">
-      <div v-if="admin" class="zk-res__actions">
-        <v-btn color="primary" :prepend-icon="mdiPlus" data-test="add-building" @click="openBuilding()">Ajouter un bâtiment</v-btn>
-        <v-btn variant="tonal" :prepend-icon="mdiUpload" @click="pickFile('buildings')">Importer un CSV</v-btn>
-        <v-btn variant="tonal" :prepend-icon="mdiDownload" :href="exportUrl('buildings')" download>Exporter</v-btn>
+      <div class="zk-sect">
+        <div class="zk-sect__txt"><h2 class="zk-sect__title">Bâtiments</h2><p class="zk-sect__sub">Un bâtiment regroupe des étages et des salles.</p></div>
+        <div v-if="admin" class="zk-sect__acts">
+          <v-btn color="primary" rounded="pill" :prepend-icon="mdiPlus" data-test="add-building" @click="openBuilding()">Ajouter un bâtiment</v-btn>
+          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiUpload" @click="pickFile('buildings')">Importer un CSV</v-btn>
+          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiDownload" :href="exportUrl('buildings')" download>Exporter</v-btn>
+        </div>
       </div>
-      <EmptyState v-if="!loading && !buildings.length" :icon="mdiDomain" title="Aucun bâtiment" text="Un bâtiment regroupe des étages et des salles." />
-      <v-table v-else-if="buildings.length" density="comfortable" class="zk-res__table">
-        <thead><tr><th>Identifiant</th><th>Nom et adresse</th><th>Étages</th><th>Ressources</th><th v-if="admin" /></tr></thead>
-        <tbody>
-          <tr v-for="b in buildings" :key="b.id" data-test="building-row">
-            <td class="font-weight-medium">{{ b.code }}</td>
-            <td><div>{{ b.name || '—' }}</div><div class="text-caption text-medium-emphasis">{{ [...b.addressLines, b.postalCode, b.locality, b.country].filter(Boolean).join(', ') }}</div></td>
-            <td>{{ b.floors.join(', ') }}</td>
-            <td>{{ b.resources }}</td>
-            <td v-if="admin" class="text-right text-no-wrap">
+      <div v-if="!loading && !buildings.length" class="zk-res__empty zk-res__empty--sm">
+        <div class="zk-res__eicon"><v-icon :icon="mdiDomain" size="30" /></div>
+        <h3 class="zk-res__empty-title">Aucun bâtiment</h3>
+        <p class="zk-res__empty-text">Un bâtiment regroupe des étages et des salles.</p>
+        <v-btn v-if="admin" color="primary" rounded="pill" :prepend-icon="mdiPlus" @click="openBuilding()">Ajouter un bâtiment</v-btn>
+      </div>
+      <div v-else-if="buildings.length" class="zk-res__grid">
+        <article v-for="b in buildings" :key="b.id" class="zk-item" data-test="building-row">
+          <header class="zk-item__head">
+            <div class="zk-item__icon" aria-hidden="true"><v-icon :icon="mdiDomain" /></div>
+            <div class="min-w-0 flex-1-1">
+              <p class="zk-item__eyebrow">{{ b.code }}</p>
+              <h3 class="zk-item__name">{{ b.name || b.code }}</h3>
+            </div>
+          </header>
+          <p class="zk-item__addr"><v-icon :icon="mdiMapMarkerOutline" size="16" /><span>{{ [...b.addressLines, b.postalCode, b.locality, b.country].filter(Boolean).join(', ') || 'Adresse non renseignée' }}</span></p>
+          <ul v-if="b.floors.length" class="zk-item__tags" aria-label="Étages">
+            <li v-for="fl in b.floors" :key="fl"><v-icon :icon="mdiStairs" size="13" />{{ fl }}</li>
+          </ul>
+          <p v-else class="zk-item__addr"><v-icon :icon="mdiStairs" size="16" /><span>Aucun étage défini</span></p>
+          <footer class="zk-item__foot">
+            <span class="zk-item__count"><v-icon :icon="mdiDoorOpen" size="16" /><strong class="zk-tabular">{{ b.resources }}</strong> ressource{{ b.resources > 1 ? 's' : '' }}</span>
+            <span v-if="admin" class="zk-item__acts">
               <v-btn :icon="mdiPencilOutline" size="small" variant="text" :aria-label="`Modifier ${b.code}`" @click="openBuilding(b)" />
               <v-btn :icon="mdiTrashCanOutline" size="small" variant="text" color="error" :aria-label="`Supprimer ${b.code}`" @click="del = { kind: 'buildings', id: b.id, label: b.code, warn: b.resources ? `Impossible tant que ${b.resources} ressource(s) s'y trouvent.` : 'Définitif.' }" />
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
+            </span>
+          </footer>
+        </article>
+      </div>
     </section>
 
     <!-- Équipements -->
     <section v-show="tab === 'features'">
-      <div v-if="admin" class="zk-res__actions">
-        <v-btn color="primary" :prepend-icon="mdiPlus" data-test="add-feature" @click="openFeature()">Ajouter un équipement</v-btn>
-        <span class="text-caption text-medium-emphasis">{{ features.length }} / {{ RESOURCE_LIMITS.features }}</span>
+      <div class="zk-sect">
+        <div class="zk-sect__txt"><h2 class="zk-sect__title">Équipements</h2><p class="zk-sect__sub">Ce qui équipe vos salles : écran, visioconférence, accessibilité…</p></div>
+        <div v-if="admin" class="zk-sect__acts">
+          <span class="zk-sect__quota zk-tabular" :title="`Limite : ${RESOURCE_LIMITS.features} équipements`">{{ features.length }} / {{ RESOURCE_LIMITS.features }}</span>
+          <v-btn color="primary" rounded="pill" :prepend-icon="mdiPlus" data-test="add-feature" @click="openFeature()">Ajouter un équipement</v-btn>
+        </div>
       </div>
-      <EmptyState v-if="!loading && !features.length" :icon="mdiToolboxOutline" title="Aucun équipement" text="Tableau blanc, écran, visioconférence, accessibilité…" />
-      <v-table v-else-if="features.length" density="comfortable" class="zk-res__table">
-        <thead><tr><th>Nom</th><th>Type</th><th>Ressources</th><th v-if="admin" /></tr></thead>
-        <tbody>
-          <tr v-for="x in features" :key="x.id" data-test="feature-row">
-            <td class="font-weight-medium">{{ x.name }}</td><td>{{ FEATURE_KIND_LABEL[x.kind] }}</td><td>{{ x.resources }}</td>
-            <td v-if="admin" class="text-right text-no-wrap">
+      <div v-if="!loading && !features.length" class="zk-res__empty zk-res__empty--sm">
+        <div class="zk-res__eicon"><v-icon :icon="mdiToolboxOutline" size="30" /></div>
+        <h3 class="zk-res__empty-title">Aucun équipement</h3>
+        <p class="zk-res__empty-text">Tableau blanc, écran, visioconférence, accessibilité…</p>
+        <v-btn v-if="admin" color="primary" rounded="pill" :prepend-icon="mdiPlus" @click="openFeature()">Ajouter un équipement</v-btn>
+      </div>
+      <div v-else-if="features.length" class="zk-res__grid">
+        <article v-for="x in features" :key="x.id" class="zk-item zk-item--compact" data-test="feature-row">
+          <header class="zk-item__head">
+            <div class="zk-item__icon" aria-hidden="true"><v-icon :icon="featureIcon(x)" /></div>
+            <div class="min-w-0 flex-1-1">
+              <h3 class="zk-item__name">{{ x.name }}</h3>
+              <p class="zk-item__eyebrow zk-item__eyebrow--plain">{{ FEATURE_KIND_LABEL[x.kind] }}</p>
+            </div>
+          </header>
+          <footer class="zk-item__foot">
+            <span class="zk-item__count"><v-icon :icon="mdiDoorOpen" size="16" /><strong class="zk-tabular">{{ x.resources }}</strong> ressource{{ x.resources > 1 ? 's' : '' }} équipée{{ x.resources > 1 ? 's' : '' }}</span>
+            <span v-if="admin" class="zk-item__acts">
               <v-btn :icon="mdiPencilOutline" size="small" variant="text" :aria-label="`Modifier ${x.name}`" @click="openFeature(x)" />
               <v-btn :icon="mdiTrashCanOutline" size="small" variant="text" color="error" :aria-label="`Supprimer ${x.name}`" @click="del = { kind: 'features', id: x.id, label: x.name, warn: x.resources ? `Il sera retiré de ${x.resources} ressource(s).` : 'Définitif.' }" />
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
+            </span>
+          </footer>
+        </article>
+      </div>
     </section>
 
     <!-- Statistiques d'usage -->
     <section v-if="admin" v-show="tab === 'insights'">
-      <div class="zk-res__bar">
-        <v-text-field v-model="range.from" type="date" label="Du" density="compact" hide-details variant="outlined" style="max-width:170px" />
-        <v-text-field v-model="range.to" type="date" label="Au (inclus)" density="compact" hide-details variant="outlined" style="max-width:170px" />
-        <v-btn variant="tonal" :prepend-icon="mdiDownload" :href="insightsCsvUrl" download data-test="insights-csv">Exporter en CSV</v-btn>
+      <div class="zk-sect">
+        <div class="zk-sect__txt"><h2 class="zk-sect__title">Statistiques d'usage</h2><p class="zk-sect__sub">Réservations acceptées des réunions non annulées de la période, passées ou à venir.</p></div>
+        <div class="zk-sect__acts">
+          <v-text-field v-model="range.from" type="date" label="Du" density="compact" hide-details variant="outlined" rounded="lg" class="zk-sect__date" />
+          <v-text-field v-model="range.to" type="date" label="Au (inclus)" density="compact" hide-details variant="outlined" rounded="lg" class="zk-sect__date" />
+          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiDownload" :href="insightsCsvUrl" download data-test="insights-csv">Exporter en CSV</v-btn>
+        </div>
       </div>
-      <p class="text-caption text-medium-emphasis mb-3">Réservations acceptées des réunions non annulées de la période, passées ou à venir. Taux d'utilisation : heures réservées sur les heures ouvrées (lundi–vendredi, 8 h par jour).</p>
-      <v-progress-linear v-if="insLoading" indeterminate class="mb-2" />
-      <EmptyState v-else-if="!insights.length" :icon="mdiChartBoxOutline" title="Aucune donnée" text="Ajoutez des ressources puis réservez-les depuis une réunion." />
-      <v-table v-else density="comfortable" class="zk-res__table">
-        <thead><tr><th>Ressource</th><th>Réservations</th><th>Heures</th><th>Utilisation</th><th>Occupation</th><th>Annulées</th><th>Refusées</th><th>Libérées</th></tr></thead>
-        <tbody>
-          <tr v-for="i in insights" :key="i.resourceId" data-test="insight-row">
-            <td class="font-weight-medium">{{ i.name }}</td><td>{{ i.bookings }}</td><td>{{ i.hoursBooked }}</td>
-            <td>{{ i.utilizationPct }} %</td><td>{{ i.avgOccupancyPct === null ? '—' : `${i.avgOccupancyPct} %` }}</td>
-            <td>{{ i.cancelled }}</td><td>{{ i.declined }}</td><td>{{ i.released }}</td>
-          </tr>
-        </tbody>
-      </v-table>
+      <v-progress-linear v-if="insLoading" indeterminate rounded class="mb-3" />
+      <div v-else-if="!insights.length" class="zk-res__empty zk-res__empty--sm">
+        <div class="zk-res__eicon"><v-icon :icon="mdiChartBoxOutline" size="30" /></div>
+        <h3 class="zk-res__empty-title">Aucune donnée</h3>
+        <p class="zk-res__empty-text">Ajoutez des ressources puis réservez-les depuis une réunion.</p>
+      </div>
+      <template v-else>
+        <ul class="zk-res__kpis" aria-label="Synthèse de la période">
+          <li class="zk-res__kpi"><span class="zk-res__ficon" aria-hidden="true"><v-icon :icon="mdiCalendarMonthOutline" size="22" /></span><div class="zk-res__ftxt"><strong class="zk-tabular">{{ insTotals.bookings }}</strong><span>réservation{{ insTotals.bookings > 1 ? 's' : '' }}</span></div></li>
+          <li class="zk-res__kpi"><span class="zk-res__ficon" aria-hidden="true"><v-icon :icon="mdiClockOutline" size="22" /></span><div class="zk-res__ftxt"><strong class="zk-tabular">{{ insTotals.hours }} h</strong><span>réservées</span></div></li>
+          <li class="zk-res__kpi"><span class="zk-res__ficon" aria-hidden="true"><v-icon :icon="mdiChartBoxOutline" size="22" /></span><div class="zk-res__ftxt"><strong class="zk-tabular">{{ insTotals.avgUse }} %</strong><span>d'utilisation moyenne</span></div></li>
+          <li class="zk-res__kpi"><span class="zk-res__ficon zk-res__ficon--warn" aria-hidden="true"><v-icon :icon="mdiCloseCircleOutline" size="22" /></span><div class="zk-res__ftxt"><strong class="zk-tabular">{{ insTotals.lost }}</strong><span>annulée{{ insTotals.lost > 1 ? 's' : '' }} ou refusée{{ insTotals.lost > 1 ? 's' : '' }}</span></div></li>
+        </ul>
+        <v-table density="comfortable" class="zk-res__table">
+          <thead><tr><th>Ressource</th><th class="text-right">Réservations</th><th class="text-right">Heures</th><th>Utilisation</th><th class="text-right">Occupation</th><th class="text-right">Annulées</th><th class="text-right">Refusées</th><th class="text-right">Libérées</th></tr></thead>
+          <tbody>
+            <tr v-for="i in insights" :key="i.resourceId" data-test="insight-row">
+              <td><div class="font-weight-medium">{{ i.name }}</div><div class="zk-res__cell-sub">{{ i.building }} · {{ floorLabel(i.floor) }}</div></td>
+              <td class="text-right zk-tabular">{{ i.bookings }}</td><td class="text-right zk-tabular">{{ i.hoursBooked }}</td>
+              <td class="zk-res__usecell"><span class="zk-use" :class="useTone(i.utilizationPct)" role="img" :aria-label="`${i.utilizationPct} % d'utilisation`"><span :style="{ width: `${Math.min(100, i.utilizationPct)}%` }" /></span><span class="zk-tabular">{{ i.utilizationPct }} %</span></td>
+              <td class="text-right zk-tabular">{{ i.avgOccupancyPct === null ? '—' : `${i.avgOccupancyPct} %` }}</td>
+              <td class="text-right zk-tabular">{{ i.cancelled }}</td><td class="text-right zk-tabular">{{ i.declined }}</td><td class="text-right zk-tabular">{{ i.released }}</td>
+            </tr>
+          </tbody>
+        </v-table>
+      </template>
+      <p class="zk-res__note"><v-icon :icon="mdiInformationOutline" size="16" />Taux d'utilisation : heures réservées sur les heures ouvrées (lundi–vendredi, 8 h par jour).</p>
     </section>
 
     <!-- Demandes de réservation -->
     <section v-show="tab === 'requests'">
-      <EmptyState v-if="!pending.length" :icon="mdiInboxArrowDownOutline" title="Aucune demande en attente" text="Les réservations des ressources « sur approbation » arrivent ici." />
-      <v-table v-else density="comfortable" class="zk-res__table">
-        <thead><tr><th>Ressource</th><th>Réunion</th><th>Quand</th><th>Demandée par</th><th /></tr></thead>
-        <tbody>
-          <tr v-for="p in pending" :key="p.id" data-test="pending-row">
-            <td class="font-weight-medium">{{ p.name }}</td>
-            <td>{{ p.title ?? 'Réunion' }}<v-chip v-if="p.seriesId" size="x-small" variant="tonal" class="ml-2">Série</v-chip></td>
-            <td>{{ fmtWhen(p.scheduledAt, p.durationMin) }}<v-chip v-if="p.conflict" size="x-small" color="error" variant="tonal" class="ml-2">Déjà réservée</v-chip></td>
-            <td>{{ p.organizer }}</td>
-            <td class="text-right text-no-wrap">
-              <v-btn size="small" variant="tonal" color="success" :disabled="p.conflict" :loading="decisionBusy === p.id" data-test="accept" @click="decide(p, 'accept')">Accepter</v-btn>
-              <v-btn v-if="p.seriesId" size="small" variant="text" :loading="decisionBusy === p.id" @click="decide(p, 'accept', 'series')">Toute la série</v-btn>
-              <v-btn size="small" variant="text" color="error" :loading="decisionBusy === p.id" data-test="decline" @click="decide(p, 'decline')">Refuser</v-btn>
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
+      <div class="zk-sect">
+        <div class="zk-sect__txt"><h2 class="zk-sect__title">Demandes de réservation</h2><p class="zk-sect__sub">Les ressources « sur approbation » attendent votre décision.</p></div>
+      </div>
+      <div v-if="!pending.length" class="zk-res__empty zk-res__empty--sm">
+        <div class="zk-res__eicon"><v-icon :icon="mdiInboxArrowDownOutline" size="30" /></div>
+        <h3 class="zk-res__empty-title">Aucune demande en attente</h3>
+        <p class="zk-res__empty-text">Les réservations des ressources « sur approbation » arrivent ici.</p>
+      </div>
+      <div v-else class="zk-res__reqs">
+        <article v-for="p in pending" :key="p.id" class="zk-req" :class="{ 'has-conflict': p.conflict }" data-test="pending-row">
+          <div class="zk-req__icon" aria-hidden="true"><v-icon :icon="mdiDoorOpen" /></div>
+          <div class="zk-req__body">
+            <h3 class="zk-req__name">{{ p.name }}</h3>
+            <p class="zk-req__title">{{ p.title ?? 'Réunion' }}<v-chip v-if="p.seriesId" size="x-small" variant="tonal" class="ml-2" :prepend-icon="mdiRepeat">Série</v-chip></p>
+            <p class="zk-req__meta">
+              <span><v-icon :icon="mdiCalendarClock" size="15" />{{ fmtWhen(p.scheduledAt, p.durationMin) }}</span>
+              <span><v-icon :icon="mdiAccountOutline" size="15" />{{ p.organizer }}</span>
+              <v-chip v-if="p.conflict" size="x-small" color="error" variant="tonal">Déjà réservée</v-chip>
+            </p>
+          </div>
+          <div class="zk-req__acts">
+            <v-btn size="small" variant="flat" color="success" rounded="pill" :prepend-icon="mdiCheck" :disabled="p.conflict" :loading="decisionBusy === p.id" data-test="accept" @click="decide(p, 'accept')">Accepter</v-btn>
+            <v-btn v-if="p.seriesId" size="small" variant="tonal" rounded="pill" :loading="decisionBusy === p.id" @click="decide(p, 'accept', 'series')">Toute la série</v-btn>
+            <v-btn size="small" variant="outlined" color="error" rounded="pill" :prepend-icon="mdiClose" :loading="decisionBusy === p.id" data-test="decline" @click="decide(p, 'decline')">Refuser</v-btn>
+          </div>
+        </article>
+      </div>
     </section>
 
     <!-- Règles de réservation -->
     <v-dialog :model-value="!!sDlg" max-width="560" scrollable @update:model-value="sDlg = null">
-      <v-card v-if="sDlg">
-        <v-card-title>Réservation : {{ sDlg.name }}</v-card-title>
+      <v-card v-if="sDlg" class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiCogOutline" size="22" /></span><span>Réservation : {{ sDlg.name }}</span></v-card-title>
         <v-card-text>
           <v-alert v-if="sError" type="error" variant="tonal" class="mb-3">{{ sError }}</v-alert>
           <p class="text-subtitle-2 mb-1">Acceptation des réservations</p>
@@ -594,14 +686,14 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
           <p class="text-subtitle-2 mt-3 mb-1">Libération automatique</p>
           <v-switch v-model="sForm.exemptRelease" label="Ne jamais libérer cette ressource automatiquement" density="compact" hide-details color="primary" />
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="sDlg = null">Annuler</v-btn><v-btn color="primary" variant="flat" :loading="sBusy" data-test="save-settings" @click="saveSettings">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="sDlg = null">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="sBusy" data-test="save-settings" @click="saveSettings">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Planning -->
     <v-dialog :model-value="!!pDlg" max-width="520" scrollable @update:model-value="pDlg = null">
-      <v-card v-if="pDlg">
-        <v-card-title>Planning : {{ pDlg.name }}</v-card-title>
+      <v-card v-if="pDlg" class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiCalendarMonthOutline" size="22" /></span><span>Planning : {{ pDlg.name }}</span></v-card-title>
         <v-card-subtitle>14 prochains jours</v-card-subtitle>
         <v-card-text>
           <v-progress-linear v-if="pLoading" indeterminate />
@@ -614,91 +706,114 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
             </li>
           </ul>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="pDlg = null">Fermer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="pDlg = null">Fermer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Dialogue ressource -->
     <v-dialog v-model="rDlg" max-width="640" scrollable>
-      <v-card>
-        <v-card-title>{{ rId ? 'Modifier la ressource' : 'Nouvelle ressource' }}</v-card-title>
+      <v-card class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiDoorOpen" size="22" /></span><span>{{ rId ? 'Modifier la ressource' : 'Nouvelle ressource' }}</span></v-card-title>
         <v-card-text>
-          <v-alert v-if="rError" type="error" variant="tonal" class="mb-3" :icon="mdiAlertCircleOutline">{{ rError }}</v-alert>
-          <v-text-field v-model="rForm.name" label="Nom" counter="45" maxlength="100" hint="45 caractères conseillés" />
-          <v-select v-model="rForm.category" :items="catItems" label="Catégorie" />
-          <v-text-field v-if="rForm.category === 'other'" v-model="rForm.resourceType" label="Type (ex. Vélo, Projecteur)" maxlength="60" hint="Placé en préfixe du nom généré" />
-          <v-select v-model="rForm.buildingId" :items="buildingItems" label="Bâtiment" />
-          <div class="d-flex ga-3">
-            <v-select v-model="rForm.floorName" :items="rFloors" label="Étage" class="flex-1-1" />
-            <v-text-field v-model="rForm.floorSection" label="Zone d'étage (facultatif)" maxlength="40" class="flex-1-1" />
-          </div>
-          <v-text-field v-model.number="rForm.capacity" type="number" min="1" label="Capacité" />
-          <v-select v-model="rForm.featureIds" :items="featureItems" label="Équipements" multiple chips closable-chips />
-          <v-textarea v-model="rForm.userDescription" label="Description visible à la réservation" rows="2" auto-grow maxlength="500" />
-          <v-textarea v-model="rForm.description" label="Description (administrateurs uniquement)" rows="2" auto-grow maxlength="1000" />
+          <v-defaults-provider :defaults="formDefaults">
+            <v-alert v-if="rError" type="error" variant="tonal" class="mb-4" :icon="mdiAlertCircleOutline">{{ rError }}</v-alert>
+            <div class="zk-form">
+              <p class="zk-form__sec">Identité</p>
+              <v-text-field v-model="rForm.name" :prepend-inner-icon="mdiRename" label="Nom" counter="45" maxlength="100" hint="45 caractères conseillés" />
+              <div class="zk-form__row">
+                <v-select v-model="rForm.category" :prepend-inner-icon="mdiShapeOutline" :items="catItems" label="Catégorie" />
+                <v-text-field v-if="rForm.category === 'other'" v-model="rForm.resourceType" :prepend-inner-icon="mdiTagOutline" label="Type (ex. Vélo, Projecteur)" maxlength="60" hint="Placé en préfixe du nom généré" persistent-hint />
+                <v-text-field v-else v-model.number="rForm.capacity" :prepend-inner-icon="mdiAccountGroupOutline" type="number" min="1" label="Capacité (places)" />
+              </div>
+              <v-text-field v-if="rForm.category === 'other'" v-model.number="rForm.capacity" :prepend-inner-icon="mdiAccountGroupOutline" type="number" min="1" label="Capacité (places)" />
+
+              <p class="zk-form__sec">Emplacement</p>
+              <v-select v-model="rForm.buildingId" :prepend-inner-icon="mdiDomain" :items="buildingItems" label="Bâtiment" />
+              <div class="zk-form__row">
+                <v-select v-model="rForm.floorName" :prepend-inner-icon="mdiStairs" :items="rFloors" label="Étage" />
+                <v-text-field v-model="rForm.floorSection" :prepend-inner-icon="mdiMapMarkerOutline" label="Zone d'étage (facultatif)" maxlength="40" />
+              </div>
+
+              <p class="zk-form__sec">Équipements et description</p>
+              <v-select v-model="rForm.featureIds" :prepend-inner-icon="mdiPuzzleOutline" :items="featureItems" label="Équipements" multiple chips closable-chips />
+              <v-textarea v-model="rForm.userDescription" :prepend-inner-icon="mdiTextBoxOutline" label="Description visible à la réservation" rows="2" auto-grow maxlength="500" counter="500" />
+              <v-textarea v-model="rForm.description" :prepend-inner-icon="mdiLockOutline" label="Description (administrateurs uniquement)" rows="2" auto-grow maxlength="1000" counter="1000" />
+            </div>
+          </v-defaults-provider>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="rDlg = false">Annuler</v-btn><v-btn color="primary" variant="flat" :loading="rBusy" data-test="save-resource" @click="saveResource">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="rDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="rBusy" data-test="save-resource" @click="saveResource">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Dialogue bâtiment -->
     <v-dialog v-model="bDlg" max-width="680" scrollable>
-      <v-card>
-        <v-card-title>{{ bId ? 'Modifier le bâtiment' : 'Nouveau bâtiment' }}</v-card-title>
+      <v-card class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiDomain" size="22" /></span><span>{{ bId ? 'Modifier le bâtiment' : 'Nouveau bâtiment' }}</span></v-card-title>
         <v-card-text>
-          <v-alert v-if="bError" type="error" variant="tonal" class="mb-3" :icon="mdiAlertCircleOutline">{{ bError }}</v-alert>
-          <div class="d-flex ga-3">
-            <v-text-field v-model="bForm.code" label="Identifiant" class="flex-1-1" maxlength="64" hint="Unique, lettres/chiffres" />
-            <v-text-field v-model="bForm.name" label="Nom" class="flex-1-1" maxlength="100" />
-          </div>
-          <v-text-field v-for="(_, i) in bForm.addressLines" :key="i" v-model="bForm.addressLines[i]" :label="`Adresse, ligne ${i + 1}`" maxlength="80" counter="80" />
-          <v-btn v-if="bForm.addressLines.length < RESOURCE_LIMITS.addressLines" size="small" variant="text" :prepend-icon="mdiPlus" class="mb-3" @click="bForm.addressLines.push('')">Ajouter une ligne</v-btn>
-          <div class="d-flex ga-3">
-            <v-text-field v-model="bForm.sublocality" label="Quartier" class="flex-1-1" />
-            <v-text-field v-model="bForm.locality" label="Ville" class="flex-1-1" />
-          </div>
-          <div class="d-flex ga-3">
-            <v-text-field v-model="bForm.adminArea" label="Région / état" class="flex-1-1" />
-            <v-text-field v-model="bForm.postalCode" label="Code postal" class="flex-1-1" />
-            <v-text-field v-model="bForm.country" label="Pays" class="flex-1-1" />
-          </div>
-          <v-text-field v-model="bForm.floorsText" label="Étages (séparés par des virgules)" hint="Ex. : RDC, 1, 2, 3" persistent-hint class="mb-3" />
-          <div class="d-flex ga-3">
-            <v-text-field v-model="bForm.latitude" label="Latitude" class="flex-1-1" />
-            <v-text-field v-model="bForm.longitude" label="Longitude" class="flex-1-1" />
-          </div>
-          <v-textarea v-model="bForm.description" label="Description (administrateurs uniquement)" rows="2" auto-grow maxlength="1000" />
+          <v-defaults-provider :defaults="formDefaults">
+            <v-alert v-if="bError" type="error" variant="tonal" class="mb-4" :icon="mdiAlertCircleOutline">{{ bError }}</v-alert>
+            <div class="zk-form">
+              <p class="zk-form__sec">Identité</p>
+              <div class="zk-form__row">
+                <v-text-field v-model="bForm.code" :prepend-inner-icon="mdiPound" label="Identifiant" maxlength="64" hint="Unique, lettres/chiffres" persistent-hint />
+                <v-text-field v-model="bForm.name" :prepend-inner-icon="mdiDomain" label="Nom" maxlength="100" />
+              </div>
+
+              <p class="zk-form__sec">Adresse</p>
+              <v-text-field v-for="(_, i) in bForm.addressLines" :prepend-inner-icon="mdiMapMarkerOutline" :key="i" v-model="bForm.addressLines[i]" :label="`Adresse, ligne ${i + 1}`" maxlength="80" counter="80" />
+              <div v-if="bForm.addressLines.length < RESOURCE_LIMITS.addressLines" class="zk-form__more">
+                <v-btn size="small" variant="tonal" rounded="pill" :prepend-icon="mdiPlus" @click="bForm.addressLines.push('')">Ajouter une ligne</v-btn>
+              </div>
+              <div class="zk-form__row">
+                <v-text-field v-model="bForm.sublocality" :prepend-inner-icon="mdiMapMarkerOutline" label="Quartier" />
+                <v-text-field v-model="bForm.locality" :prepend-inner-icon="mdiCityVariantOutline" label="Ville" />
+              </div>
+              <div class="zk-form__row zk-form__row--3">
+                <v-text-field v-model="bForm.adminArea" :prepend-inner-icon="mdiMapOutline" label="Région / état" />
+                <v-text-field v-model="bForm.postalCode" :prepend-inner-icon="mdiMailboxOutline" label="Code postal" />
+                <v-text-field v-model="bForm.country" :prepend-inner-icon="mdiEarth" label="Pays" />
+              </div>
+
+              <p class="zk-form__sec">Étages et position</p>
+              <v-text-field v-model="bForm.floorsText" :prepend-inner-icon="mdiStairs" label="Étages (séparés par des virgules)" hint="Ex. : RDC, 1, 2, 3" persistent-hint />
+              <div class="zk-form__row">
+                <v-text-field v-model="bForm.latitude" :prepend-inner-icon="mdiCrosshairsGps" label="Latitude" />
+                <v-text-field v-model="bForm.longitude" :prepend-inner-icon="mdiCompassOutline" label="Longitude" />
+              </div>
+              <v-textarea v-model="bForm.description" :prepend-inner-icon="mdiLockOutline" label="Description (administrateurs uniquement)" rows="2" auto-grow maxlength="1000" counter="1000" />
+            </div>
+          </v-defaults-provider>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="bDlg = false">Annuler</v-btn><v-btn color="primary" variant="flat" :loading="bBusy" data-test="save-building" @click="saveBuilding">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="bDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="bBusy" data-test="save-building" @click="saveBuilding">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Dialogue équipement -->
     <v-dialog v-model="fDlg" max-width="440">
-      <v-card>
-        <v-card-title>{{ fId ? "Modifier l'équipement" : 'Nouvel équipement' }}</v-card-title>
+      <v-card class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiToolboxOutline" size="22" /></span><span>{{ fId ? "Modifier l'équipement" : 'Nouvel équipement' }}</span></v-card-title>
         <v-card-text>
           <v-alert v-if="fError" type="error" variant="tonal" class="mb-3">{{ fError }}</v-alert>
           <v-text-field v-model="fForm.name" label="Nom" maxlength="60" hint="Sans virgule" />
           <v-select v-model="fForm.kind" :items="kindItems" label="Type" hint="Visioconférence et téléphonie figurent dans le nom généré" persistent-hint />
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="fDlg = false">Annuler</v-btn><v-btn color="primary" variant="flat" :loading="fBusy" data-test="save-feature" @click="saveFeature">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="fDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="fBusy" data-test="save-feature" @click="saveFeature">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Confirmation de suppression -->
     <v-dialog :model-value="!!del" max-width="420" @update:model-value="del = null">
-      <v-card v-if="del">
-        <v-card-title>Supprimer « {{ del.label }} » ?</v-card-title>
+      <v-card v-if="del" class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon zk-dlg__icon--err" aria-hidden="true"><v-icon :icon="mdiTrashCanOutline" size="22" /></span><span>Supprimer « {{ del.label }} » ?</span></v-card-title>
         <v-card-text>{{ del.warn }}</v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="del = null">Annuler</v-btn><v-btn color="error" variant="flat" :loading="delBusy" data-test="confirm-delete" @click="confirmDelete">Supprimer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="del = null">Annuler</v-btn><v-btn rounded="pill" color="error" variant="flat" :loading="delBusy" data-test="confirm-delete" @click="confirmDelete">Supprimer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Import CSV -->
     <v-dialog :model-value="!!imp" max-width="640" @update:model-value="imp = null">
-      <v-card v-if="imp">
-        <v-card-title>Importer {{ imp.kind === 'resources' ? 'des ressources' : 'des bâtiments' }}</v-card-title>
+      <v-card v-if="imp" class="zk-dlg">
+        <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiUpload" size="22" /></span><span>Importer {{ imp.kind === 'resources' ? 'des ressources' : 'des bâtiments' }}</span></v-card-title>
         <v-card-text>
           <p class="mb-2">Fichier : <strong>{{ imp.name }}</strong>. L'import est « tout ou rien » : à la moindre erreur, rien n'est enregistré.</p>
           <p class="text-caption text-medium-emphasis mb-3">Identifiant vide : création. Identifiant connu : mise à jour. Ne modifiez jamais un identifiant existant.</p>
@@ -708,7 +823,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
             <ul class="pl-4"><li v-for="(i, k) in impIssues" :key="k">ligne {{ i.line }}{{ i.field ? ` · ${i.field}` : '' }} — {{ i.message }}</li></ul>
           </v-alert>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn @click="imp = null">{{ impOk ? 'Fermer' : 'Annuler' }}</v-btn><v-btn v-if="!impOk" color="primary" variant="flat" :loading="impBusy" data-test="run-import" @click="runImport">Importer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="imp = null">{{ impOk ? 'Fermer' : 'Annuler' }}</v-btn><v-btn rounded="pill" v-if="!impOk" color="primary" variant="flat" :loading="impBusy" data-test="run-import" @click="runImport">Importer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -719,6 +834,7 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
 <style scoped lang="scss">
 $line: rgba(var(--v-border-color), var(--v-border-opacity));
 $muted: rgba(var(--v-theme-on-surface), .62);
+$halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), transparent 55%);
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .zk-dot {
@@ -730,93 +846,216 @@ $muted: rgba(var(--v-theme-on-surface), .62);
 .zk-res {
   max-width: 1240px; margin: 0 auto; padding: clamp(20px, 4vw, 40px) clamp(16px, 4vw, 40px) 96px;
 
-  &__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
-  &__title { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+  /* ---------- carte héro + faits ---------- */
+  &__hero {
+    margin-bottom: 20px; overflow: hidden; border-radius: var(--zk-radius-lg, 18px);
+    border: 1px solid $line; background: $halo, rgb(var(--v-theme-surface));
+  }
+  &__head { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: clamp(18px, 3vw, 28px); }
+  &__title { display: flex; align-items: center; gap: 16px; min-width: 0; }
   &__badge {
-    width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 16px; margin-top: 2px;
-    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1);
+    width: 56px; height: 56px; flex: none; display: grid; place-items: center; border-radius: 16px;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
   }
-  &__h1 { font-size: clamp(1.45rem, 2.4vw, 1.8rem); font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
+  &__h1 { font-family: var(--zk-font-display, inherit); font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
   &__lead { margin: 4px 0 0; font-size: .95rem; color: $muted; }
-  &__statrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 10px; }
-  &__stats {
-    display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0;
-    > div { display: flex; align-items: baseline; gap: 5px; font-size: .88rem; color: $muted; }
-    dd { margin: 0; font-weight: 700; font-size: 1rem; color: rgb(var(--v-theme-on-surface)); order: 0; }
-    dt { order: 1; }
-  }
-  &__pendlink {
-    display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 10px; border-radius: 999px; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; border: 0;
-    background: rgba(var(--v-theme-warning), .14); color: rgb(var(--v-theme-warning)); transition: background-color .15s;
-    strong { font-size: 1rem; }
-    &:hover { background: rgba(var(--v-theme-warning), .24); }
-    &:focus-visible { outline: 2px solid rgb(var(--v-theme-warning)); outline-offset: 2px; }
-  }
   &__cta { display: flex; gap: 8px; align-items: center; }
 
+  &__facts, &__kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px; background: $line; }
+  &__facts { border-top: 1px solid $line; }
+  &__kpis { margin-bottom: 16px; border: 1px solid $line; border-radius: var(--zk-radius-lg, 18px); overflow: hidden; }
+  &__fact, &__kpi { display: flex; align-items: center; gap: 14px; padding: 16px 20px; background: rgb(var(--v-theme-surface)); min-width: 0; }
+  &__factin {
+    display: flex; align-items: center; gap: 14px; width: 100%; margin: -16px -20px; padding: 16px 20px; font: inherit; color: inherit; text-align: left; background: none; border: 0;
+    &.is-active { cursor: pointer; transition: background-color .15s; &:hover { background: rgba(var(--v-theme-warning), .08); } &:focus-visible { outline: 2px solid rgb(var(--v-theme-warning)); outline-offset: -2px; } }
+  }
+  &__fact--pend { padding: 0; overflow: hidden; > .zk-res__factin { margin: 0; } }
+  &__ficon {
+    width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 14px;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1);
+    &--warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
+    &--sm { width: 38px; height: 38px; border-radius: 12px; }
+  }
+  &__ftxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25;
+    strong { font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em; }
+    span { font-size: .82rem; color: $muted; }
+  }
+  &__fgo { margin-left: auto; color: rgb(var(--v-theme-warning)); }
+
+  /* ---------- onglets ---------- */
   &__tabs {
-    margin-bottom: 20px; border-bottom: 1px solid $line;
-    :deep(.v-tab) { min-height: 40px; margin: 0 4px 8px 0; padding: 0 14px; border-radius: 10px; text-transform: none; letter-spacing: 0; font-weight: 500; }
-    :deep(.v-tab--selected) { background: rgba(var(--v-theme-primary), .1); color: rgb(var(--v-theme-primary)); font-weight: 600; }
+    width: fit-content; max-width: 100%; height: auto !important; margin-bottom: 22px; padding: 4px; border-radius: 16px; background: rgba(var(--v-theme-on-surface), .05);
+    :deep(.v-tab) { min-height: 40px; padding: 0 16px; border-radius: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: $muted; transition: background-color .15s, color .15s; }
+    :deep(.v-tab:hover) { color: rgb(var(--v-theme-on-surface)); }
+    :deep(.v-tab--selected) { background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-primary)); font-weight: 600; box-shadow: var(--zk-shadow-1); }
+    :deep(.v-tab__overlay), :deep(.v-ripple__container) { display: none; }
   }
 
+  /* ---------- automatisations ---------- */
   &__auto {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 8px 16px; margin-bottom: 16px; border-radius: 12px !important;
-    background: rgba(var(--v-theme-primary), .05); border: 1px solid rgba(var(--v-theme-primary), .16);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; padding: 14px 20px; margin-bottom: 16px; border-radius: var(--zk-radius-lg, 18px) !important;
+    border: 1px solid $line; background: $halo, rgb(var(--v-theme-surface));
   }
-  &__auto-head { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 600; color: rgb(var(--v-theme-primary)); }
-  &__auto-sw { display: flex; flex-wrap: wrap; gap: 0 20px; :deep(.v-label) { font-size: .88rem; opacity: .85; } }
+  &__auto-head { display: flex; align-items: center; gap: 12px; }
+  &__auto-title { font-size: .95rem; font-weight: 600; }
+  &__auto-sub { font-size: .8rem; color: $muted; }
+  &__auto-sw { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 0 28px; padding-top: 8px; border-top: 1px dashed $line; :deep(.v-label) { font-size: .88rem; opacity: .85; } }
 
-  &__toolbar { position: sticky; top: 0; z-index: 5; margin: 0 -8px 16px; padding: 8px; background: rgb(var(--v-theme-background)); }
+  /* ---------- barre de filtres ---------- */
+  &__toolbar {
+    position: sticky; top: 8px; z-index: 5; margin: 0 0 18px; padding: 12px; border-radius: var(--zk-radius-lg, 18px);
+    background: rgb(var(--v-theme-surface)); border: 1px solid $line; box-shadow: var(--zk-shadow-1);
+  }
   &__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   &__search { flex: 1 1 280px; min-width: 220px; }
   &__sel { flex: 0 1 190px; min-width: 150px; &--sm { flex-basis: 150px; min-width: 140px; } }
   &__view { flex: none; height: 48px; :deep(.v-btn) { height: 100% !important; } }
-  &__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding: 0 2px; }
+  &__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding: 12px 2px 0; border-top: 1px dashed $line; }
   &__sep { width: 1px; height: 18px; background: $line; margin: 0 4px; }
   &__count { font-size: .82rem; color: $muted; }
 
-  &__group { margin-bottom: 28px; }
+  /* ---------- groupes de bâtiment ---------- */
+  &__group { margin-bottom: 30px; }
   &__ghead {
-    display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: .95rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), .85);
-    padding-bottom: 8px; border-bottom: 1px solid $line;
+    display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(var(--v-theme-primary));
+    &::after { content: ''; order: 9; flex: 1; height: 1px; background: $line; }
   }
-  &__gplace { display: inline-flex; align-items: center; gap: 2px; font-weight: 400; font-size: .82rem; color: $muted; }
-  &__gcount { margin-left: auto; min-width: 24px; padding: 1px 8px; text-align: center; border-radius: 999px; font-size: .75rem; font-weight: 600; background: rgba(var(--v-theme-on-surface), .07); }
+  &__gicon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 9px; background: rgba(var(--v-theme-primary), .12); }
+  &__gplace { display: inline-flex; align-items: center; gap: 2px; font-weight: 500; font-size: .8rem; letter-spacing: 0; text-transform: none; color: $muted; }
+  &__gcount { order: 10; min-width: 26px; padding: 1px 9px; text-align: center; border-radius: 999px; font-size: .75rem; letter-spacing: 0; background: rgba(var(--v-theme-primary), .1); }
 
-  &__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
-  &__bar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-  &__hint { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: $muted; }
-  &__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  &__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
 
-  &__empty { text-align: center; padding: 44px 24px; border-radius: 20px; border: 1px dashed rgba(var(--v-theme-primary), .35); background: rgba(var(--v-theme-primary), .03); }
+  /* ---------- états vides ---------- */
+  &__empty { text-align: center; padding: 48px 24px; border-radius: var(--zk-radius-lg, 18px); border: 1px dashed rgba(var(--v-theme-primary), .35); background: $halo, rgba(var(--v-theme-primary), .03);
+    &--sm { padding: 40px 24px; } }
+  &__eicon { width: 64px; height: 64px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 20px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
   &__art { display: block; width: 180px; max-width: 70%; height: auto; margin: 0 auto 8px; }
   &__empty-title { font-size: 1.15rem; font-weight: 600; margin: 0; }
   &__empty-text { max-width: 380px; margin: 6px auto 18px; color: $muted; }
 
+  /* ---------- tableaux ---------- */
   &__table {
-    border-radius: 14px; overflow: hidden; border: 1px solid $line; background: rgb(var(--v-theme-surface));
-    :deep(th) { font-size: .72rem !important; text-transform: uppercase; letter-spacing: .05em; color: $muted !important; background: rgba(var(--v-theme-on-surface), .03); }
+    border-radius: var(--zk-radius-lg, 18px); overflow: hidden; border: 1px solid $line; background: rgb(var(--v-theme-surface));
+    :deep(th) { font-size: .72rem !important; text-transform: uppercase; letter-spacing: .05em; color: $muted !important; background: rgba(var(--v-theme-on-surface), .03); white-space: nowrap; }
+    :deep(tbody tr) { transition: background-color .12s; }
     :deep(tbody tr:hover) { background: rgba(var(--v-theme-primary), .04); }
   }
+  &__list :deep(table) { table-layout: fixed; width: 100%; }
+  &__list :deep(td) { overflow: hidden; }
+  &__list :deep(th:nth-child(2)) { width: 17%; }
+  &__list :deep(th:nth-child(3)) { width: 80px; }
+  &__list :deep(th:nth-child(4)) { width: 21%; }
+  &__list :deep(th:nth-child(5)) { width: 160px; }
+  &__list :deep(th:nth-child(6)) { width: 100px; }
+  &__list :deep(th:nth-child(7)) { width: 104px; }
+  &__table :deep(td:first-child) { min-width: 190px; }
   &__cell-sub { font-size: .8rem; color: $muted; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__lf { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 4px; border-radius: 8px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .09); }
-  &__plan { list-style: none; padding: 0; margin: 0; li { padding: 8px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08); } }
+  &__usecell { white-space: nowrap; min-width: 170px; .zk-use { margin-right: 10px; } }
+  &__note { display: flex; align-items: center; gap: 6px; margin: 14px 2px 0; font-size: .82rem; color: $muted; }
+  &__plan { list-style: none; padding: 0; margin: 0; li { padding: 10px 0; border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08); &:last-child { border-bottom: 0; } } }
+
+  /* ---------- demandes ---------- */
+  &__reqs { display: grid; gap: 12px; }
 }
 
+/* en-tête de section des onglets */
+.zk-sect {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px;
+  &__title { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -.005em; }
+  &__sub { margin: 2px 0 0; font-size: .88rem; color: $muted; max-width: 560px; }
+  &__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  &__quota { padding: 4px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; color: $muted; background: rgba(var(--v-theme-on-surface), .06); }
+  &__date { width: 160px; flex: none; }
+}
+
+/* cartes bâtiment / équipement */
+.zk-item {
+  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--zk-radius-lg, 18px); overflow: hidden;
+  background: $halo, rgb(var(--v-theme-surface)); border: 1px solid $line; transition: box-shadow .18s, border-color .18s, transform .18s;
+  &:hover, &:focus-within { box-shadow: var(--zk-shadow-2); border-color: rgba(var(--v-theme-primary), .35); transform: translateY(-1px); }
+  &--compact { gap: 12px; padding: 16px 18px; }
+  &__head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  &__icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
+  &--compact &__icon { width: 42px; height: 42px; border-radius: 12px; }
+  &__eyebrow { margin: 0; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgb(var(--v-theme-primary));
+    &--plain { letter-spacing: 0; text-transform: none; font-weight: 500; font-size: .8rem; color: $muted; } }
+  &__name { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__addr { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: .86rem; line-height: 1.4; color: $muted; .v-icon { margin-top: 1px; } }
+  &__tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none;
+    li { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 8px; font-size: .78rem; font-weight: 500; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .08); } }
+  &__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid rgba(var(--v-border-color), .1); min-height: 53px; }
+  &__count { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .86rem; color: $muted; strong { font-size: 1rem; color: rgb(var(--v-theme-on-surface)); } }
+  &__acts { flex: none; display: inline-flex; gap: 2px; }
+}
+
+/* demandes */
+.zk-req {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px 20px; border-radius: var(--zk-radius-lg, 18px);
+  background: radial-gradient(circle at 100% 0, rgba(var(--v-theme-warning), .09), transparent 55%), rgb(var(--v-theme-surface)); border: 1px solid $line;
+  &.has-conflict { border-color: rgba(var(--v-theme-error), .35); }
+  &__icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
+  &__body { flex: 1 1 260px; min-width: 0; }
+  &__name { margin: 0; font-size: 1.02rem; font-weight: 600; }
+  &__title { margin: 2px 0 6px; font-size: .9rem; color: rgba(var(--v-theme-on-surface), .8); }
+  &__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; font-size: .84rem; color: $muted;
+    span { display: inline-flex; align-items: center; gap: 5px; } }
+  &__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+}
+
+/* jauge d'utilisation */
+.zk-use {
+  display: inline-block; width: 96px; height: 8px; vertical-align: middle; border-radius: 999px; overflow: hidden; background: rgba(var(--v-theme-on-surface), .08);
+  > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--v-theme-primary)); transition: width .4s var(--zk-ease, ease); }
+  &.is-low > span { background: rgba(var(--v-theme-primary), .45); }
+  &.is-high > span { background: rgb(var(--v-theme-success)); }
+}
+
+/* formulaires des dialogues */
+.zk-form {
+  display: grid; gap: 16px; padding-top: 4px;
+  &__sec {
+    display: flex; align-items: center; gap: 10px; margin: 10px 0 -2px; font-size: .74rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgb(var(--v-theme-primary));
+    &:first-child { margin-top: 0; }
+    &::after { content: ''; flex: 1; height: 1px; background: $line; }
+  }
+  &__row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; &--3 { grid-template-columns: repeat(3, 1fr); } }
+  &__more { margin-top: -6px; }
+  :deep(.v-field) { --v-field-border-radius: 8px; border-radius: 8px; }
+  :deep(.v-field__outline) { --v-field-border-radius: 8px; }
+  :deep(.v-field__prepend-inner .v-icon) { opacity: .6; }
+  :deep(.v-textarea .v-field__prepend-inner) { align-self: flex-start; padding-top: 14px; }
+}
+@media (max-width: 560px) { .zk-form__row, .zk-form__row--3 { grid-template-columns: 1fr; } }
+
+/* dialogues */
+.zk-dlg {
+  border-radius: var(--zk-radius-lg, 18px) !important;
+  :deep(.v-card-title) { display: flex; align-items: center; gap: 12px; padding: 20px 24px 12px; font-size: 1.1rem; font-weight: 700; white-space: normal; }
+  :deep(.v-card-text) { padding: 12px 24px 20px; }
+  :deep(.v-card-actions) { padding: 14px 24px 18px; gap: 6px; border-top: 1px solid $line; }
+}
+.zk-dlg__title { display: flex; align-items: center; gap: 12px; }
+.zk-dlg__icon {
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
+  &--err { color: rgb(var(--v-theme-error)); background: rgba(var(--v-theme-error), .12); }
+}
+
+/* cartes de ressource */
 .zk-room {
-  display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px;
-  background: rgb(var(--v-theme-surface)); border: 1px solid $line;
+  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--zk-radius-lg, 18px); overflow: hidden;
+  background: $halo, rgb(var(--v-theme-surface)); border: 1px solid $line;
   transition: box-shadow .18s, border-color .18s, transform .18s;
   &:hover, &:focus-within { box-shadow: var(--zk-shadow-2); border-color: rgba(var(--v-theme-primary), .35); transform: translateY(-1px); }
   &--sk { padding: 0; overflow: hidden; }
-  &__head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+  &__head { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
   &__icon {
-    width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px;
-    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .11);
+    width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
     &.is-other { color: rgb(var(--v-theme-secondary)); background: rgba(var(--v-theme-secondary), .14); }
   }
-  &__name { margin: 0; font-size: 1.02rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__name { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__where { display: flex; align-items: center; gap: 3px; margin: 2px 0 0; font-size: .82rem; color: $muted; }
   &__managers { display: flex; align-items: center; gap: 4px; margin: 0; font-size: .8rem; color: $muted; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__status {
@@ -826,19 +1065,34 @@ $muted: rgba(var(--v-theme-on-surface), .62);
     .zk-dot { margin-right: 5px; }
   }
   &__desc { margin: 0; font-size: .88rem; line-height: 1.45; color: rgba(var(--v-theme-on-surface), .78); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  &__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  &__cap { display: inline-flex; align-items: center; gap: 5px; font-size: .88rem; strong { font-size: 1rem; } }
+  &__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  &__cap { display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px 3px 9px; border-radius: 999px; font-size: .85rem; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1); strong { font-size: .95rem; } }
   &__pol {
-    display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: .76rem; background: rgba(var(--v-theme-on-surface), .06);
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: .76rem; background: rgba(var(--v-theme-on-surface), .06);
     &.is-warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
   }
   &__feats {
     display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none;
-    li { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 8px; font-size: .78rem; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .08); }
-    .is-more { color: $muted; background: rgba(var(--v-theme-on-surface), .06); cursor: help; }
+    li { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 8px; font-size: .78rem; color: rgba(var(--v-theme-on-surface), .78); border: 1px solid $line; background: rgba(var(--v-theme-on-surface), .03); .v-icon { color: rgb(var(--v-theme-primary)); } }
+    .is-more { color: $muted; cursor: help; }
   }
   &__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; border-top: 1px solid rgba(var(--v-border-color), .1); }
 }
-@media (prefers-reduced-motion: reduce) { .zk-room { transition: none; &:hover, &:focus-within { transform: none; } } }
-@media (max-width: 640px) { .zk-res__toolbar { position: static; } .zk-res__cta { width: 100%; > :first-child { flex: 1; } } }
+@media (prefers-reduced-motion: reduce) { .zk-room, .zk-item { transition: none; &:hover, &:focus-within { transform: none; } } }
+@media (max-width: 720px) {
+  .zk-res__facts, .zk-res__kpis { grid-template-columns: 1fr 1fr; }
+  .zk-res__fact, .zk-res__kpi { padding: 14px; gap: 10px; }
+  .zk-res__factin { margin: -14px; padding: 14px; gap: 10px; }
+  .zk-res__fact--pend { padding: 0; > .zk-res__factin { margin: 0; } }
+  .zk-res__ficon { width: 38px; height: 38px; border-radius: 12px; }
+}
+@media (max-width: 640px) {
+  .zk-res__toolbar { position: static; }
+  .zk-res__cta { width: 100%; > :first-child { flex: 1; } }
+  .zk-res__grid { grid-template-columns: 1fr; }
+  .zk-sect__acts { width: 100%; }
+  .zk-sect__date { flex: 1 1 140px; width: auto; }
+  .zk-req__acts { width: 100%; }
+}
+@media (max-width: 340px) { .zk-res__facts, .zk-res__kpis { grid-template-columns: 1fr; } }
 </style>
