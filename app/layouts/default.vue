@@ -3,6 +3,7 @@ import {
   mdiChatOutline, mdiChat, mdiCogOutline, mdiCog, mdiHomeOutline, mdiHome,
   mdiWeatherNight, mdiWhiteBalanceSunny, mdiLogout, mdiCheck, mdiUnfoldMoreHorizontal,
   mdiWifiOff, mdiPlus, mdiAccountGroupOutline, mdiShieldLockOutline, mdiCheckDecagram, mdiVideoOutline, mdiVideo, mdiDoorOpen,
+  mdiMagnify,
 } from '@mdi/js'
 import { useDisplay, useTheme } from 'vuetify'
 
@@ -12,6 +13,9 @@ const theme = useTheme()
 const { mobile } = useDisplay()
 const online = useOnline()
 const route = useRoute()
+const palette = useCommandPalette()
+const isMac = ref(false)
+onMounted(() => { isMac.value = /Mac|iPhone|iPad/.test(navigator.platform) })
 
 // Seuls les modules réellement implémentés apparaissent dans la navigation.
 const nav = computed(() => [
@@ -123,7 +127,16 @@ usePolling(() => convs.refresh(), 8000)
         </div>
       </v-menu>
 
-      <v-spacer />
+      <!-- Recherche et commandes (Ctrl/⌘ K) -->
+      <div class="zk-topbar__center">
+        <button v-if="!mobile" type="button" class="zk-search" aria-label="Rechercher ou aller à… (Ctrl K)" aria-haspopup="dialog" data-test="search-trigger" @click="palette.show()">
+          <v-icon :icon="mdiMagnify" size="18" />
+          <span class="zk-search__text">Rechercher ou aller à…</span>
+          <span class="zk-search__keys"><kbd class="zk-kbd">{{ isMac ? '⌘' : 'Ctrl' }}</kbd><kbd class="zk-kbd">K</kbd></span>
+        </button>
+      </div>
+
+      <v-btn v-if="mobile" :icon="mdiMagnify" variant="text" size="small" aria-label="Rechercher ou aller à…" @click="palette.show()" />
 
       <v-chip v-if="!online" color="warning" variant="tonal" size="small" :prepend-icon="mdiWifiOff" class="mr-3">Hors ligne</v-chip>
 
@@ -184,6 +197,7 @@ usePolling(() => convs.refresh(), 8000)
   </v-bottom-navigation>
 
   <NewOrgDialog v-model="newOrgDialog" />
+  <CommandPalette />
 </template>
 
 <style scoped lang="scss">
@@ -259,6 +273,26 @@ usePolling(() => convs.refresh(), 8000)
     min-width: 0;
     @media (max-width: 959px) { padding: 0 8px 0 12px; }
   }
+  &__center { flex: 1 1 auto; display: flex; justify-content: center; min-width: 0; padding: 0 16px; }
+}
+
+.zk-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(440px, 100%);
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border-radius: 12px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  text-align: left;
+  transition: background-color 140ms var(--zk-ease), border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease);
+  &:hover { background: rgb(var(--v-theme-surface)); border-color: rgba(var(--v-border-color), 0.24); box-shadow: var(--zk-shadow-1); }
+  &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  &__text { flex: 1 1 auto; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  &__keys { display: inline-flex; gap: 3px; }
 }
 
 .zk-org {

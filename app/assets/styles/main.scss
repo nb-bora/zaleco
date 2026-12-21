@@ -91,3 +91,30 @@ h1, h2, h3, h4,
 }
 
 .font-weight-semibold { font-weight: 600 !important; }
+
+// Touche de clavier (raccourcis affichés dans l'interface).
+.zk-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  font: 600 0.68rem/1 'Inter Variable', system-ui, sans-serif;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), 0.16);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+// Conteneur de page : largeur de lecture confortable, marges réactives, cohérentes d'une page à l'autre.
+.zk-page {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  &--narrow { max-width: 960px; }
+  &--wide { max-width: 1440px; }
+  @media (max-width: 959px) { padding: 20px 16px 96px; }
+}

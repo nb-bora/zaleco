@@ -216,7 +216,7 @@ watch(open, async (v) => {
     if (cs) { orgDuration.value = cs.defaultDurationMin; margin.value = cs.me.margin; duration.value = cs.defaultDurationMin; useMargin.value = true }
   }
   checkRooms()
-})
+}, { immediate: true }) // immédiat : la boîte peut être montée déjà ouverte (lien ?planifier=1, palette de commandes)
 
 function toggleRoom(id: string) {
   if (resourceIds.value.includes(id)) resourceIds.value = resourceIds.value.filter(x => x !== id)

@@ -37,7 +37,7 @@ const toast = ref({ show: false, text: '', color: 'success' })
 const notify = (text: string, color = 'success') => { toast.value = { show: true, text, color } }
 
 // Filtres du catalogue
-const f = reactive({ q: '', buildingId: null as string | null, floor: null as string | null, minCapacity: null as number | null, category: null as ResourceCategory | null, features: [] as string[] })
+const f = reactive({ q: typeof route.query.q === 'string' ? route.query.q.slice(0, 100) : '', buildingId: null as string | null, floor: null as string | null, minCapacity: null as number | null, category: null as ResourceCategory | null, features: [] as string[] })
 const floorItems = computed(() => {
   const b = buildings.value.find(x => x.id === f.buildingId)
   return b ? b.floors : [...new Set(buildings.value.flatMap(x => x.floors))]

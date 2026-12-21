@@ -165,6 +165,19 @@ const startsIn = (m: MeetingItem) => {
 const link = (m: MeetingItem) => `${location.origin}/appel/${orgId.value}/${m.code}`
 
 function plan() { slot.value = null; editing.value = null; dialog.value = true }
+
+// Liens profonds (palette de commandes, accueil) : ?onglet=calendrier|passees, ?planifier=1 ouvre la planification.
+const route = useRoute()
+const router = useRouter()
+const TAB_OF_QUERY: Record<string, typeof tab.value> = { 'a-venir': 'upcoming', 'passees': 'past', 'calendrier': 'calendar' }
+watch(() => route.query, (q) => {
+  const t = typeof q.onglet === 'string' ? TAB_OF_QUERY[q.onglet] : undefined
+  if (t) tab.value = t
+  if (q.planifier) {
+    plan()
+    router.replace({ query: { ...q, planifier: undefined } })
+  }
+}, { immediate: true })
 function edit(m: MeetingItem) { slot.value = null; editing.value = m; dialog.value = true }
 async function copy(m: MeetingItem) {
   try { await navigator.clipboard.writeText(link(m)); copied.value = m.id; setTimeout(() => (copied.value = null), 2000) } catch { /* presse-papiers indisponible */ }
