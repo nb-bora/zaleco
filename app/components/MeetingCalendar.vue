@@ -56,6 +56,22 @@ const blocksOf = (day: string): Block[] => {
   }))
 }
 
+// Au premier affichage (et à chaque changement de semaine), on amène les heures utiles à l'écran : l'heure courante si la semaine
+// est en cours, sinon 8 h. Le calendrier défile dans son cadre, avec en-têtes et colonne des heures figés.
+const scroller = ref<HTMLElement>()
+function scrollToWork() {
+  const el = scroller.value
+  if (!el) return
+  const inWeek = days.value.includes(today.value)
+  const startMin = inWeek ? Math.max(0, nowMinutes.value - 120) : 8 * 60 - 30
+  el.scrollTop = (startMin / 60) * HOUR
+}
+onMounted(() => nextTick(scrollToWork))
+watch([view, anchor], () => nextTick(scrollToWork))
+
+const endLabel = (m: MeetingItem) => zonedParts(new Date(new Date(m.scheduledAt!).getTime() + (m.durationMin ?? 60) * 60_000), tz.value).time
+const openDay = (d: string) => { anchor.value = d; view.value = 'week' }
+
 const monthItems = (day: string) => byDay.value.get(day) ?? []
 const timeLabel = (m: MeetingItem) => zonedParts(new Date(m.scheduledAt!), tz.value).time
 
@@ -108,13 +124,13 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
         <v-btn :icon="mdiChevronRight" variant="text" size="small" aria-label="Période suivante" @click="shift(1)" />
         <h2 class="zk-cal__title" aria-live="polite">{{ title }}</h2>
       </div>
-      <v-btn-toggle v-model="view" mandatory density="compact" variant="outlined" divided aria-label="Affichage">
-        <v-btn value="week">Semaine</v-btn>
-        <v-btn value="month">Mois</v-btn>
-      </v-btn-toggle>
+      <div class="zk-cal__seg" role="group" aria-label="Affichage">
+        <button type="button" :class="{ on: view === 'week' }" :aria-pressed="view === 'week'" @click="view = 'week'">Semaine</button>
+        <button type="button" :class="{ on: view === 'month' }" :aria-pressed="view === 'month'" @click="view = 'month'">Mois</button>
+      </div>
     </div>
 
-    <div v-if="view === 'week'" class="zk-cal__week" role="grid" :aria-label="`Semaine : ${title}`">
+    <div v-if="view === 'week'" ref="scroller" class="zk-cal__week" role="grid" :aria-label="`Semaine : ${title}`">
       <div class="zk-cal__corner" />
       <div v-for="d in days" :key="`h${d}`" class="zk-cal__dh" :class="{ 'is-today': d === today }" role="columnheader">
         <span>{{ dowLabel(d) }}</span>
@@ -130,11 +146,11 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
       >
         <div v-for="h in HOURS" :key="h" class="zk-cal__line" :style="{ top: `${h * HOUR}px` }" />
         <button
-          v-for="b in blocksOf(d)" :key="b.m.id" type="button" class="zk-cal__ev" :class="{ 'is-cancelled': b.m.cancelledAt, 'is-mine': b.m.mine, 'is-short': b.height < 40 }"
+          v-for="b in blocksOf(d)" :key="b.m.id" type="button" class="zk-cal__ev" :class="{ 'is-cancelled': b.m.cancelledAt, 'is-mine': b.m.mine, 'is-other': !b.m.mine, 'is-short': b.height < 40 }"
           :style="evStyle(b)" :aria-label="evLabel(b.m)" @click.stop="emit('open', b.m)"
         >
-          <span class="zk-cal__evt">{{ timeLabel(b.m) }}</span>
           <span class="zk-cal__evn">{{ b.m.title ?? 'Réunion' }}</span>
+          <span class="zk-cal__evt">{{ timeLabel(b.m) }} – {{ endLabel(b.m) }}</span>
         </button>
         <div v-if="d === today" class="zk-cal__now" :style="{ top: `${(nowMinutes / 60) * HOUR}px` }" aria-hidden="true" />
       </div>
@@ -154,11 +170,11 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
         >
           {{ timeLabel(m) }} {{ m.title ?? 'Réunion' }}
         </button>
-        <span v-if="monthItems(d).length > 3" class="zk-cal__more">+{{ monthItems(d).length - 3 }} de plus</span>
+        <button v-if="monthItems(d).length > 3" type="button" class="zk-cal__more" @click.stop="openDay(d)">+{{ monthItems(d).length - 3 }} de plus</button>
       </div>
     </div>
 
-    <p class="zk-cal__tz">Heures affichées dans le fuseau de {{ cityOf(tz) }}. Cliquez sur un créneau pour planifier.</p>
+    <p class="zk-cal__tz">Heures affichées dans le fuseau de {{ cityOf(tz) }}. Cliquez sur un créneau libre pour planifier.</p>
   </div>
 </template>
 
@@ -166,46 +182,60 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
 .zk-cal {
   --zk-line: rgba(var(--v-theme-on-surface), 0.08);
   --zk-accent: rgb(var(--v-theme-primary));
-  &__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  &__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 10px; border-radius: 14px; background: rgb(var(--v-theme-surface)); border: 1px solid var(--zk-line); }
   &__nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  &__title { margin: 0 0 0 8px; font: 600 1.05rem/1.2 var(--zk-font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  &__title { margin: 0 0 0 10px; font: 650 1rem/1.2 var(--zk-font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   &__tz { margin: 10px 0 0; font-size: 0.75rem; color: rgba(var(--v-theme-on-surface), 0.55); }
+  &__seg {
+    display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(var(--v-theme-on-surface), 0.06);
+    button { height: 28px; padding: 0 16px; border-radius: 999px; font-size: 0.84rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.65); transition: background-color 140ms var(--zk-ease), color 140ms var(--zk-ease);
+      &.on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); } }
+  }
 
-  // Semaine
+  // Semaine : cadre défilant, en-têtes et colonne des heures figés
   &__week {
     display: grid;
-    grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+    grid-template-columns: 56px repeat(7, minmax(112px, 1fr));
+    grid-template-rows: auto 1fr;
     border: 1px solid var(--zk-line);
     border-radius: 14px;
     background: rgb(var(--v-theme-surface));
-    overflow-x: auto;
+    overflow: auto;
+    max-height: min(640px, calc(100dvh - 300px));
+    min-height: 360px;
+    overscroll-behavior: contain;
   }
-  &__corner { border-bottom: 1px solid var(--zk-line); }
+  &__corner { position: sticky; top: 0; left: 0; z-index: 4; background: rgb(var(--v-theme-surface)); border-bottom: 1px solid var(--zk-line); }
   &__dh {
-    display: grid; justify-items: center; padding: 8px 0 6px; border-bottom: 1px solid var(--zk-line); border-left: 1px solid var(--zk-line);
-    span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: rgba(var(--v-theme-on-surface), 0.55); }
-    strong { font-size: 1.05rem; font-weight: 600; }
-    &.is-today strong { color: var(--zk-accent); }
+    position: sticky; top: 0; z-index: 3; background: rgb(var(--v-theme-surface));
+    display: grid; justify-items: center; gap: 2px; padding: 8px 0 8px; border-bottom: 1px solid var(--zk-line); border-left: 1px solid var(--zk-line);
+    span { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(var(--v-theme-on-surface), 0.55); }
+    strong { display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 15px; font-size: 1rem; font-weight: 600; }
+    &.is-today { background: rgb(var(--v-theme-surface)); span { color: var(--zk-accent); font-weight: 700; } strong { background: var(--zk-accent); color: rgb(var(--v-theme-on-primary)); } }
   }
-  &__gutter { padding-top: 0; }
-  &__hour { font-size: 0.66rem; color: rgba(var(--v-theme-on-surface), 0.45); text-align: right; padding: 0 6px; transform: translateY(-6px); }
+  &__gutter { position: sticky; left: 0; z-index: 2; background: rgb(var(--v-theme-surface)); }
+  &__hour { font-size: 0.68rem; color: rgba(var(--v-theme-on-surface), 0.5); text-align: right; padding: 0 8px; transform: translateY(-7px); font-variant-numeric: tabular-nums; }
   &__col {
-    position: relative; border-left: 1px solid var(--zk-line); cursor: pointer; min-width: 92px;
-    &.is-today { background: rgba(var(--v-theme-primary), 0.035); }
+    position: relative; border-left: 1px solid var(--zk-line); cursor: pointer;
+    &.is-today { background: rgba(var(--v-theme-primary), 0.045); }
+    &:hover { background: rgba(var(--v-theme-primary), 0.025); &.is-today { background: rgba(var(--v-theme-primary), 0.06); } }
   }
   &__line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--zk-line); pointer-events: none; }
   &__ev {
-    position: absolute; overflow: hidden; text-align: left; border: 0; border-radius: 8px; padding: 4px 6px; cursor: pointer;
+    position: absolute; overflow: hidden; text-align: left; border: 0; border-radius: 8px; padding: 4px 8px; cursor: pointer;
     background: rgba(var(--v-theme-primary), 0.14); color: rgb(var(--v-theme-on-surface)); border-left: 3px solid var(--zk-accent);
-    display: flex; flex-direction: column; font: inherit; font-size: 0.74rem; line-height: 1.2; z-index: 1;
-    &.is-mine { background: rgba(var(--v-theme-primary), 0.22); }
-    // Créneau court : heure et titre sur une seule ligne, pour rester lisibles.
-    &.is-short { flex-direction: row; align-items: center; gap: 6px; padding-top: 0; padding-bottom: 0; }
-    &.is-cancelled { opacity: 0.55; text-decoration: line-through; border-left-color: rgb(var(--v-theme-error)); }
+    display: flex; flex-direction: column; gap: 1px; font: inherit; font-size: 0.74rem; line-height: 1.25; z-index: 1;
+    transition: box-shadow 140ms var(--zk-ease);
+    &:hover { box-shadow: var(--zk-shadow-2); z-index: 2; }
+    &.is-mine { background: rgba(var(--v-theme-primary), 0.16); }
+    &.is-other { background: rgba(var(--v-theme-info), 0.14); border-left-color: rgb(var(--v-theme-info)); }
+    // Créneau court : titre et heure sur une seule ligne, pour rester lisibles.
+    &.is-short { flex-direction: row; align-items: center; gap: 6px; padding-top: 0; padding-bottom: 0; .zk-cal__evt { order: -1; } }
+    &.is-cancelled { opacity: 0.55; text-decoration: line-through; background: rgba(var(--v-theme-error), 0.1); border-left-color: rgb(var(--v-theme-error)); }
     &:focus-visible { outline: 2px solid var(--zk-accent); outline-offset: 1px; }
   }
-  &__evt { font-weight: 600; }
-  &__evn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__evt { font-size: 0.68rem; color: rgba(var(--v-theme-on-surface), 0.62); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  &__evn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__now { position: absolute; left: 0; right: 0; height: 2px; background: rgb(var(--v-theme-error)); z-index: 2; pointer-events: none;
     &::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--v-theme-error)); }
   }
@@ -223,7 +253,7 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
     &:hover { background: rgba(var(--v-theme-on-surface), 0.03); }
     &:focus-visible { outline: 2px solid var(--zk-accent); outline-offset: -2px; }
     &.is-out { opacity: 0.45; }
-    &.is-today .zk-cal__num { background: var(--zk-accent); color: rgb(var(--v-theme-on-primary)); }
+    &.is-today { background: rgba(var(--v-theme-primary), 0.045); .zk-cal__num { background: var(--zk-accent); color: rgb(var(--v-theme-on-primary)); } }
   }
   &__num { align-self: flex-start; display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; padding: 0 4px; }
   &__chip {
@@ -232,7 +262,7 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
     &.is-cancelled { opacity: 0.55; text-decoration: line-through; }
     &:focus-visible { outline: 2px solid var(--zk-accent); }
   }
-  &__more { font-size: 0.7rem; color: rgba(var(--v-theme-on-surface), 0.6); padding-left: 4px; }
+  &__more { align-self: flex-start; font-size: 0.7rem; font-weight: 600; color: rgb(var(--v-theme-primary)); padding: 1px 4px; border-radius: 4px; &:hover { background: rgba(var(--v-theme-primary), 0.1); } }
 
   @media (max-width: 720px) {
     &__month &__cell { min-height: 64px; padding: 4px; }

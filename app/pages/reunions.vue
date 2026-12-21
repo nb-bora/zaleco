@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import {
-  mdiVideoPlusOutline, mdiCalendarPlus, mdiKeyboardOutline, mdiVideoOutline, mdiCalendarBlank, mdiCalendarArrowRight, mdiDotsVertical,
-  mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy, mdiRecordCircleOutline, mdiAccountMultipleOutline, mdiCheck,
-  mdiCalendarMonthOutline, mdiRepeat, mdiDoorOpen,
+  mdiVideoPlusOutline, mdiCalendarPlus, mdiKeyboardOutline, mdiVideoOutline, mdiCalendarBlank, mdiCalendarArrowRight, mdiPencilOutline,
+  mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy, mdiCalendarMonthOutline, mdiRepeat, mdiCalendarCheckOutline, mdiMagnify, mdiHistory,
+  mdiClose, mdiArrowRight, mdiChartTimelineVariant,
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
 import { DEFAULT_TIMEZONE, zonedParts, zonedToDate } from '../../shared/utils/timezone'
 import { addDays, monthCells, weekDays, weekdayIndex } from '../../shared/utils/calendar'
+import { foldText } from '../../shared/utils/search'
 
 useHead({ title: 'Réunions · ZALEKO' })
 
@@ -134,34 +135,49 @@ async function silent() {
   try { items.value = await api<MeetingItem[]>(`/api/orgs/${orgId.value}/meetings`, { query: { scope: tab.value } }) } catch { /* on garde l'affichage */ }
 }
 
-// Jours et heures affichés dans le fuseau de l'utilisateur.
-const fmtDay = computed(() => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz.value }))
-const fmtTime = computed(() => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz.value }))
-const dayKey = (m: MeetingItem) => (m.scheduledAt ? fmtDay.value.format(new Date(m.scheduledAt)) : 'Sans date')
-const groups = computed(() => {
-  const out: { day: string, list: MeetingItem[] }[] = []
-  for (const m of items.value) {
-    const d = dayKey(m)
-    const g = out.find(x => x.day === d)
-    if (g) g.list.push(m); else out.push({ day: d, list: [m] })
-  }
-  return out
+// Regroupement par période, dans le fuseau de l'utilisateur : « À venir » (aujourd'hui, demain, cette semaine, plus tard)
+// et « Passées » (aujourd'hui, cette semaine, ce mois-ci, plus anciennes). Les groupes vides ne sont pas affichés.
+const search = ref('')
+const dayOf = (m: MeetingItem) => (m.scheduledAt ? zonedParts(new Date(m.scheduledAt), tz.value).date : '')
+const filtered = computed(() => {
+  const q = foldText(search.value.trim())
+  if (tab.value !== 'past' || !q) return items.value
+  return items.value.filter(m => foldText([m.title, m.description, m.creatorName, m.groupName, ...m.invitees.map(i => i.displayName)].filter(Boolean).join(' ')).includes(q))
 })
-const range = (m: MeetingItem) => {
-  if (!m.scheduledAt) return ''
-  const s = new Date(m.scheduledAt)
-  const e = new Date(s.getTime() + (m.durationMin ?? 60) * 60_000)
-  return `${fmtTime.value.format(s)} – ${fmtTime.value.format(e)}`
+const sections = computed(() => {
+  const today = zonedParts(new Date(now.value), tz.value).date
+  const tomorrow = addDays(today, 1)
+  const weekStart = addDays(today, -weekdayIndex(today))
+  const weekEnd = addDays(weekStart, 6)
+  const buckets = tab.value === 'upcoming'
+    ? [
+        { key: 'today', label: 'Aujourd\'hui', test: (d: string) => d === today },
+        { key: 'tomorrow', label: 'Demain', test: (d: string) => d === tomorrow },
+        { key: 'week', label: 'Cette semaine', test: (d: string) => d <= weekEnd },
+        { key: 'later', label: 'Plus tard', test: () => true },
+      ]
+    : [
+        { key: 'today', label: 'Aujourd\'hui', test: (d: string) => d >= today },
+        { key: 'week', label: 'Cette semaine', test: (d: string) => d >= weekStart },
+        { key: 'month', label: 'Ce mois-ci', test: (d: string) => d.slice(0, 7) === today.slice(0, 7) },
+        { key: 'older', label: 'Plus anciennes', test: () => true },
+      ]
+  const out = buckets.map(b => ({ key: b.key, label: b.label, list: [] as MeetingItem[] }))
+  for (const m of filtered.value) {
+    const d = dayOf(m)
+    const i = buckets.findIndex(b => b.test(d))
+    out[i < 0 ? out.length - 1 : i]!.list.push(m)
+  }
+  return out.filter(g => g.list.length)
+})
+const joining = ref(false)
+async function join() {
+  if (!joinCode.value.trim() || joining.value) return
+  joining.value = true
+  try { await meetings.joinWith(joinCode.value) } finally { joining.value = false }
 }
 /** Dans la fenêtre d'ouverture (10 min avant) ou déjà commencée. */
 const joinable = (m: MeetingItem) => !m.cancelledAt && !m.endedAt && !!m.scheduledAt && new Date(m.scheduledAt).getTime() - 10 * 60_000 <= now.value
-const startsIn = (m: MeetingItem) => {
-  const min = Math.round((new Date(m.scheduledAt!).getTime() - now.value) / 60_000)
-  if (min <= 0) return 'En cours'
-  if (min < 60) return `Dans ${min} min`
-  if (min < 1440) return `Dans ${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`
-  return ''
-}
 const link = (m: MeetingItem) => `${location.origin}/appel/${orgId.value}/${m.code}`
 
 function plan() { slot.value = null; editing.value = null; dialog.value = true }
@@ -208,12 +224,10 @@ async function cancel() {
   } catch (e) { error.value = errorMessage(e); cancelFor.value = null } finally { busy.value = null }
 }
 function recordings(m: MeetingItem) { recFor.value = m; recDialog.value = true }
-const rsvpCount = (m: MeetingItem, v: string) => m.invitees.filter(i => i.rsvp === v).length
-const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
 </script>
 
 <template>
-  <div class="zk-meet">
+  <div class="zk-page zk-page--narrow zk-meet">
     <v-alert v-if="wlBanner" type="info" variant="tonal" density="compact" class="mb-4" data-test="wl-banner" closable close-label="Fermer le rappel" @click:close="dismissBanner">
       <div class="d-flex flex-wrap align-center ga-2">
         <strong class="mr-2">{{ wlBanner.text }}</strong>
@@ -228,27 +242,28 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
         </template>
       </div>
     </v-alert>
-    <header class="zk-meet__head">
-      <div>
-        <h1>Réunions</h1>
-        <p>Planifiez, invitez, rejoignez et retrouvez les enregistrements.</p>
-        <p v-if="insight" class="zk-meet__insight" data-test="time-insight">Cette semaine : {{ insight.hours }} h en réunion ({{ insight.meetings }} réunion{{ insight.meetings > 1 ? 's' : '' }}).</p>
-      </div>
-      <div class="zk-meet__actions">
+    <PageHeader :icon="mdiCalendarCheckOutline" title="Réunions" subtitle="Planifiez, invitez, rejoignez et retrouvez les enregistrements.">
+      <template v-if="insight" #meta>
+        <p class="zk-meet__insight" data-test="time-insight"><v-icon :icon="mdiChartTimelineVariant" size="14" />Cette semaine : {{ String(insight.hours).replace('.', ',') }} h en réunion ({{ insight.meetings }} réunion{{ insight.meetings > 1 ? 's' : '' }}).</p>
+      </template>
+      <template #actions>
         <v-btn variant="tonal" :prepend-icon="mdiVideoPlusOutline" :loading="meetings.starting.value" @click="meetings.start()">Réunion instantanée</v-btn>
         <v-btn color="primary" variant="flat" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier</v-btn>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
-    <form class="zk-meet__join" @submit.prevent="meetings.joinWith(joinCode)">
-      <v-text-field v-model="joinCode" :prepend-inner-icon="mdiKeyboardOutline" placeholder="Saisir un code ou coller un lien (abc-defg-hij)" variant="outlined" density="comfortable" hide-details aria-label="Code de réunion" />
-      <v-btn type="submit" variant="tonal" :disabled="!joinCode.trim()">Rejoindre</v-btn>
+    <form class="zk-meet__join" role="search" aria-label="Rejoindre une réunion" @submit.prevent="join">
+      <label class="zk-meet__joinfield" :class="{ 'is-error': meetings.error.value }">
+        <v-icon :icon="mdiKeyboardOutline" size="20" />
+        <input v-model="joinCode" type="text" placeholder="Saisir un code ou coller un lien de réunion (abc-defg-hij)" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code ou lien de la réunion" :aria-invalid="!!meetings.error.value" @input="meetings.error.value = null">
+      </label>
+      <v-btn type="submit" color="primary" variant="tonal" :disabled="!joinCode.trim()" :loading="joining" :append-icon="mdiArrowRight">Rejoindre</v-btn>
     </form>
-    <p v-if="meetings.error.value" class="text-error text-body-2" role="alert">{{ meetings.error.value }}</p>
+    <p v-if="meetings.error.value" class="zk-meet__joinerr" role="alert">{{ meetings.error.value }}</p>
 
-    <v-tabs v-model="tab" density="comfortable" class="mb-4">
-      <v-tab value="upcoming" :prepend-icon="mdiCalendarArrowRight">À venir</v-tab>
-      <v-tab value="past" :prepend-icon="mdiCalendarBlank">Passées</v-tab>
+    <v-tabs v-model="tab" density="comfortable" class="zk-meet__tabs" color="primary" aria-label="Affichage des réunions">
+      <v-tab value="upcoming" :prepend-icon="mdiCalendarArrowRight">À venir<span v-if="tab === 'upcoming' && items.length" class="zk-meet__count zk-tabular">{{ items.length }}</span></v-tab>
+      <v-tab value="past" :prepend-icon="mdiHistory">Passées<span v-if="tab === 'past' && items.length" class="zk-meet__count zk-tabular">{{ items.length }}</span></v-tab>
       <v-tab value="calendar" :prepend-icon="mdiCalendarMonthOutline">Calendrier</v-tab>
     </v-tabs>
 
@@ -257,58 +272,30 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
       class="mb-6" @open="fromCalendar" @slot="planAt"
     />
 
-    <v-alert v-if="error" type="error" density="compact" class="mb-4" closable @click:close="error = null">{{ error }}</v-alert>
-    <div v-if="tab !== 'calendar' && loading && !items.length" class="zk-meet__skel" aria-busy="true"><v-skeleton-loader v-for="i in 3" :key="i" type="list-item-two-line" /></div>
-
-    <EmptyState v-else-if="tab !== 'calendar' && !items.length && !error" :icon="mdiCalendarBlank" :title="tab === 'upcoming' ? 'Aucune réunion à venir' : 'Aucune réunion passée'" :text="tab === 'upcoming' ? 'Planifiez une réunion pour inviter vos collègues : ils reçoivent un e-mail avec l\'invitation d\'agenda.' : 'Les réunions terminées ou annulées apparaîtront ici, avec leurs enregistrements.'">
-      <v-btn v-if="tab === 'upcoming'" color="primary" variant="flat" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier une réunion</v-btn>
-    </EmptyState>
+    <v-alert v-if="error" type="error" density="compact" variant="tonal" class="mb-4" closable @click:close="error = null">{{ error }}</v-alert>
 
     <template v-if="tab !== 'calendar'">
-    <section v-for="g in groups" :key="g.day" class="zk-meet__day">
-      <h2>{{ g.day }}</h2>
-      <article v-for="m in g.list" :key="m.id" class="zk-meet__card" :class="{ 'is-cancelled': m.cancelledAt }">
-        <div class="zk-meet__time">
-          <strong>{{ range(m) || '—' }}</strong>
-          <small v-if="tab === 'upcoming'">{{ startsIn(m) }}</small>
-        </div>
-        <div class="zk-meet__main">
-          <h3>
-            {{ m.title ?? 'Réunion' }}
-            <v-chip v-if="m.cancelledAt" size="x-small" color="error" variant="tonal" class="ml-2">Annulée</v-chip>
-            <v-chip v-else-if="m.endedAt" size="x-small" variant="tonal" class="ml-2">Terminée</v-chip>
-            <v-chip v-if="m.seriesId" size="x-small" variant="tonal" :prepend-icon="mdiRepeat" class="ml-2">Série</v-chip>
-          </h3>
-          <p v-if="m.description" class="zk-meet__desc">{{ m.description }}</p>
-          <p class="zk-meet__meta">
-            <span>{{ m.mine ? 'Vous organisez' : `Organisée par ${m.creatorName}` }}</span>
-            <span v-if="m.groupName" class="zk-meet__room" data-test="group-chip">Groupe : {{ m.groupName }}</span>
-          <span v-for="b in m.bookings ?? []" :key="b.id" class="zk-meet__room" data-test="booking"><v-icon :icon="mdiDoorOpen" size="14" /> {{ b.name }}<v-chip size="x-small" variant="tonal" class="ml-1" :color="b.status === 'accepted' ? 'success' : b.status === 'pending' ? 'warning' : 'error'" :title="b.autoAction === 'replaced' ? `Remplace ${b.replacedName}` : (b.reason ?? undefined)">{{ b.autoAction === 'released' ? 'Libérée' : b.autoAction === 'replaced' ? 'Remplaçante' : b.status === 'accepted' ? 'Réservée' : b.status === 'pending' ? 'En attente' : 'Refusée' }}</v-chip></span>
-            <span v-if="m.invitees.length"><v-icon :icon="mdiAccountMultipleOutline" size="14" /> {{ m.invitees.length }} invité{{ m.invitees.length > 1 ? 's' : '' }}<template v-if="m.mine"> · {{ rsvpCount(m, 'yes') }} oui, {{ rsvpCount(m, 'maybe') }} peut-être, {{ rsvpCount(m, 'no') }} non</template></span>
-          </p>
-          <div v-if="tab === 'upcoming' && m.myRsvp !== null && !m.mine" class="zk-meet__rsvp" role="group" aria-label="Votre réponse">
-            <span>Participez-vous ?</span>
-            <button v-for="[v, label] in RSVP" :key="v" type="button" :class="{ on: m.myRsvp === v }" :aria-pressed="m.myRsvp === v" :disabled="busy === m.id" @click="rsvp(m, v)">{{ label }}</button>
-          </div>
-        </div>
-        <div class="zk-meet__side">
-          <v-btn v-if="tab === 'upcoming' && joinable(m)" color="success" variant="flat" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${m.code}`">{{ m.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
-          <v-btn v-else-if="tab === 'upcoming'" variant="tonal" :to="`/appel/${orgId}/${m.code}`">Salle d'attente</v-btn>
-          <v-btn v-if="m.recordings" variant="tonal" :prepend-icon="mdiRecordCircleOutline" @click="recordings(m)">{{ m.recordings }} enreg.</v-btn>
-          <v-menu v-if="tab === 'upcoming'" location="bottom end">
-            <template #activator="{ props }"><v-btn v-bind="props" :icon="mdiDotsVertical" variant="text" size="small" aria-label="Actions" /></template>
-            <v-list density="compact">
-              <v-list-item :prepend-icon="copied === m.id ? mdiCheck : mdiContentCopy" :title="copied === m.id ? 'Lien copié' : 'Copier le lien'" @click="copy(m)" />
-              <v-list-item :prepend-icon="mdiCalendarExport" title="Ajouter à mon agenda (.ics)" :href="`/api/orgs/${orgId}/calls/${m.id}/ics`" />
-              <template v-if="m.mine">
-                <v-list-item :prepend-icon="mdiPencilOutline" title="Modifier" @click="edit(m)" />
-                <v-list-item :prepend-icon="mdiCloseCircleOutline" title="Annuler la réunion" base-color="error" @click="askCancel(m)" />
-              </template>
-            </v-list>
-          </v-menu>
-        </div>
-      </article>
-    </section>
+      <div v-if="tab === 'past' && items.length" class="zk-meet__search">
+        <v-icon :icon="mdiMagnify" size="18" />
+        <input v-model="search" type="search" placeholder="Rechercher une réunion passée (titre, personne, groupe)…" aria-label="Rechercher dans les réunions passées" autocomplete="off">
+        <button v-if="search" type="button" aria-label="Effacer la recherche" @click="search = ''"><v-icon :icon="mdiClose" size="16" /></button>
+      </div>
+
+      <div v-if="loading && !items.length" class="zk-meet__skel" aria-busy="true"><v-skeleton-loader v-for="i in 3" :key="i" type="list-item-avatar-three-line" /></div>
+
+      <EmptyState v-else-if="!items.length && !error" :icon="tab === 'upcoming' ? mdiCalendarBlank : mdiHistory" :title="tab === 'upcoming' ? 'Aucune réunion à venir' : 'Aucune réunion passée'" :text="tab === 'upcoming' ? 'Planifiez une réunion pour inviter vos collègues et organiser vos prochains échanges.' : 'Vos réunions terminées apparaîtront ici, avec leurs enregistrements.'">
+        <v-btn v-if="tab === 'upcoming'" color="primary" variant="flat" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier une réunion</v-btn>
+      </EmptyState>
+
+      <p v-else-if="!sections.length" class="zk-meet__none" role="status">Aucune réunion ne correspond à « {{ search }} ».</p>
+
+      <section v-for="g in sections" :key="`${tab}-${g.key}`" class="zk-meet__group" :aria-label="g.label">
+        <h2 class="zk-meet__gh">{{ g.label }}<span class="zk-tabular">{{ g.list.length }}</span></h2>
+        <MeetingCard
+          v-for="m in g.list" :key="m.id" :m="m" :mode="tab === 'past' ? 'past' : 'upcoming'" :org-id="orgId" :tz="tz" :now="now" :copied="copied === m.id" :busy="busy === m.id"
+          @open="detail = m" @edit="edit(m)" @cancel="askCancel(m)" @copy="copy(m)" @recordings="recordings(m)" @rsvp="v => rsvp(m, v)"
+        />
+      </section>
     </template>
 
     <ScheduleMeetingDialog v-model="dialog" :meeting="editing" :initial="slot" @saved="onSaved" />
@@ -359,19 +346,36 @@ const RSVP = [['yes', 'Oui'], ['maybe', 'Peut-être'], ['no', 'Non']] as const
 </template>
 
 <style scoped lang="scss">
-.zk-meet { max-width: 920px; margin: 0 auto; padding: 24px 20px 48px;
-  &__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; h1 { font-size: 1.6rem; font-weight: 700; } p { margin: 4px 0 0; opacity: 0.65; } }
-  &__actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  &__join { display: flex; gap: 10px; margin-bottom: 18px; max-width: 560px; }
-  &__day { margin-bottom: 20px; h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.6; margin: 0 0 8px; font-weight: 600; } }
-  &__card { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 14px 16px; margin-bottom: 8px; border-radius: 14px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); background: rgb(var(--v-theme-surface)); &.is-cancelled { opacity: 0.6; h3 { text-decoration: line-through; } } }
-  &__time { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; small { opacity: 0.65; margin-top: 2px; } }
-  &__main { min-width: 0; h3 { font-size: 1rem; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; } }
-  &__desc { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.75; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  &__insight { margin: 2px 0 0; font-size: 0.82rem; opacity: 0.7; }
-  &__meta { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; opacity: 0.65; span { display: inline-flex; align-items: center; gap: 4px; } }
-  &__rsvp { margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; span { font-size: 0.8rem; opacity: 0.65; margin-right: 4px; } button { border: 1px solid rgba(var(--v-border-color), 0.3); background: transparent; border-radius: 16px; padding: 3px 12px; font-size: 0.8rem; cursor: pointer; color: inherit; &:hover:not(:disabled) { background: rgba(var(--v-theme-primary), 0.08); } &.on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); border-color: transparent; } } }
-  &__side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.zk-meet {
+  &__insight { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 0.8rem; color: rgba(var(--v-theme-on-surface), 0.58); }
+  &__join { display: flex; gap: 10px; margin-bottom: 6px; align-items: stretch; }
+  &__joinfield {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 12px; cursor: text;
+    background: rgb(var(--v-theme-surface)); border: 1px solid rgba(var(--v-border-color), 0.16); color: rgba(var(--v-theme-on-surface), 0.55);
+    transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease);
+    &:focus-within { border-color: rgb(var(--v-theme-primary)); box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.14); }
+    &.is-error { border-color: rgb(var(--v-theme-error)); }
+    input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: rgb(var(--v-theme-on-surface)); font: inherit; font-size: 0.92rem; &::placeholder { color: rgba(var(--v-theme-on-surface), 0.45); } }
+  }
+  &__join .v-btn { height: 44px; }
+  &__joinerr { margin: 0 0 6px; font-size: 0.82rem; color: rgb(var(--v-theme-error)); }
+  &__tabs { margin: 14px 0 18px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+  &__count { margin-left: 8px; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; font-size: 0.7rem; font-weight: 700; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
+  &__search {
+    display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: 16px; border-radius: 12px; max-width: 460px;
+    background: rgb(var(--v-theme-surface)); border: 1px solid rgba(var(--v-border-color), 0.16); color: rgba(var(--v-theme-on-surface), 0.55);
+    &:focus-within { border-color: rgb(var(--v-theme-primary)); box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.14); }
+    input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: rgb(var(--v-theme-on-surface)); font: inherit; font-size: 0.9rem; }
+    button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.08); } }
+  }
+  &__skel { display: grid; gap: 10px; }
+  &__none { text-align: center; padding: 32px 0; color: rgba(var(--v-theme-on-surface), 0.6); }
+  &__group { display: grid; gap: 10px; margin-bottom: 26px; }
+  &__gh {
+    display: flex; align-items: center; gap: 8px; margin: 0 2px; font-family: inherit; font-size: 0.76rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: rgba(var(--v-theme-on-surface), 0.55);
+    span { padding: 1px 7px; border-radius: 999px; font-size: 0.7rem; letter-spacing: 0; background: rgba(var(--v-theme-on-surface), 0.06); }
+  }
+  &__desc { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.75; white-space: pre-line; }
 }
-@media (max-width: 720px) { .zk-meet__card { grid-template-columns: 1fr; gap: 8px; } .zk-meet__time { flex-direction: row; gap: 10px; align-items: baseline; } .zk-meet__side { justify-content: flex-start; } }
+@media (max-width: 599px) { .zk-meet__join { flex-direction: column; } .zk-meet__join .v-btn { width: 100%; } }
 </style>
