@@ -75,7 +75,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm ci
+      # Pas de scripts de dépendances (--ignore-scripts) : seul le postinstall du projet (nuxt prepare) est rejoué à la main.
+      - run: npm ci --ignore-scripts
+      - run: npm run postinstall
       # Non bloquant pour l'instant : vue-tsc échoue déjà en local (plugin volar de vue-router non chargé, types globaux Vue
       # introuvables), indépendamment du code. À rendre bloquant (supprimer continue-on-error) une fois l'outillage réparé.
       - name: Typecheck (informatif)
@@ -120,7 +122,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm run postinstall
+      # CLI Vercel installé explicitement (au lieu de `npx --yes`, qui télécharge à la volée à chaque commande).
+      - name: Installation du CLI Vercel
+        run: npm install --global vercel@latest
 
       - name: Contrôle des secrets
         run: |
@@ -144,15 +150,18 @@ jobs:
 
       # 2. Construction avec la configuration Vercel du projet (variables d'environnement, préréglage Nuxt/Nitro).
       - name: Récupération de la configuration Vercel
-        run: npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
       - name: Build Vercel
-        run: npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
+        # Preset Nitro explicite : sans lui, Nuxt construit pour « node-server » et Vercel cherche un site statique (« dist »).
+        env:
+          NITRO_PRESET: vercel
+        run: vercel build --prod --token="$VERCEL_TOKEN"
 
       # 3. Déploiement sans domaine : la production actuelle reste servie tant que le test de fumée n'est pas passé.
       - name: Déploiement (sans promotion)
         id: deploy
         run: |
-          url=$(npx --yes vercel@latest deploy --prebuilt --prod --skip-domain --token="$VERCEL_TOKEN")
+          url=$(vercel deploy --prebuilt --prod --skip-domain --token="$VERCEL_TOKEN")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Déploiement en attente : $url"
 
