@@ -1,6 +1,7 @@
 // Tests d'intégration : serveur réellement démarré (BASE_URL) + base réelle (NUXT_DATABASE_URL, rôle applicatif).
 // Lancement : npm run build && (node .output/server/index.mjs &) && npm test
 import { createHash, randomUUID } from 'node:crypto'
+import http from 'node:http'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import postgres from 'postgres'
@@ -478,6 +479,7 @@ describe('inscription : politique et protections', () => {
     assert.equal(r.status, 400)
   })
   test('mot de passe présent dans des fuites publiques => 400 (HIBP)', async (t) => {
+    if (process.env.NUXT_PWNED_CHECK === 'false') return t.skip('contrôle des fuites désactivé pour ce serveur (NUXT_PWNED_CHECK=false)')
     const reachable = await fetch('https://api.pwnedpasswords.com/range/21BD1', { signal: AbortSignal.timeout(3000) }).then(r => r.ok).catch(() => false)
     if (!reachable) return t.skip('HIBP injoignable depuis cette machine')
     const r = await reg({ password: 'correcthorsebatterystaple' })
@@ -495,17 +497,34 @@ describe('inscription : politique et protections', () => {
     assert.match(err.headers.get('cache-control') ?? '', /no-store|no-cache/)
   })
   test('limite d\'inscriptions par IP => 429 avec Retry-After', async () => {
-    let limited = null
-    for (let i = 0; i < 15 && !limited; i++) {
-      const res = await fetch(BASE + '/api/auth/register', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN },
-        body: JSON.stringify({ displayName: 'Lot Essai', email: `lot.${run}.${i}@test.zaleko.local`, password: strongPassword() }),
-      })
-      if (res.status === 429) limited = { i, wait: Number(res.headers.get('retry-after')) }
-      else assert.equal(res.status, 201)
+    // La suite relève la limite (NUXT_REGISTER_PER_HOUR) pour pouvoir créer ses comptes de test. Pour vérifier la vraie limitation
+    // quelle que soit sa valeur, on passe par une adresse de boucle locale dédiée (127.0.0.2) dont on pré-remplit le compteur.
+    const limit = Number(process.env.NUXT_REGISTER_PER_HOUR) || 10
+    const send = i => new Promise((resolve, reject) => {
+      const body = JSON.stringify({ displayName: 'Lot Essai', email: `lot.${run}.${i}@test.zaleko.local`, password: strongPassword() })
+      const u = new URL(BASE + '/api/auth/register')
+      const req = http.request({
+        host: '127.0.0.1', port: u.port || 80, path: u.pathname, method: 'POST', localAddress: '127.0.0.2',
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), origin: ORIGIN, host: u.host },
+      }, (res) => { res.resume(); res.on('end', () => resolve({ status: res.statusCode, retryAfter: Number(res.headers['retry-after']) })) })
+      req.on('error', reject)
+      req.end(body)
+    })
+    const first = await send(0)
+    assert.equal(first.status, 201, 'première inscription depuis 127.0.0.2')
+    const [row] = await sql`SELECT ip FROM auth_attempts WHERE kind = 'register' AND email = ${`lot.${run}.0@test.zaleko.local`}`
+    assert.ok(row?.ip, 'adresse enregistrée pour la tentative')
+    try {
+      // limite − 1 inscriptions déjà faites dans l'heure (avec la vraie, on atteint exactement la limite).
+      await sql`INSERT INTO auth_attempts (kind, email, ip, success, created_at)
+                SELECT 'register', 'prefill.' || g || ${`.${run}@test.zaleko.local`}, ${row.ip}, true, now() - interval '5 minutes'
+                  FROM generate_series(1, ${limit - 1}) AS g`
+      const limited = await send(1)
+      assert.equal(limited.status, 429, `${limit} inscriptions depuis la même adresse : la suivante doit être refusée`)
+      assert.ok(limited.retryAfter > 0 && limited.retryAfter <= 3600, `Retry-After = ${limited.retryAfter}`)
+    } finally {
+      await sql`DELETE FROM auth_attempts WHERE kind = 'register' AND ip = ${row.ip}`
     }
-    assert.ok(limited, 'aucune limitation après 15 inscriptions')
-    assert.ok(limited.wait > 0 && limited.wait <= 3600)
   })
 })
 
@@ -826,7 +845,8 @@ describe('invitations', () => {
         assert.equal(r.body.data.code, 'DISPOSABLE_DOMAIN')
       }
     })
-    test('domaine sans serveur de messagerie (DNS réel) => 400 NO_MAIL_SERVER', async () => {
+    test('domaine sans serveur de messagerie (DNS réel) => 400 NO_MAIL_SERVER', async (t) => {
+      if (process.env.NUXT_INVITE_DNS_CHECK === 'false') return t.skip('contrôle DNS désactivé pour ce serveur (NUXT_INVITE_DNS_CHECK=false)')
       const r = await invite(`x@zaleko-domaine-inexistant-${run}.com`)
       assert.equal(r.status, 400, JSON.stringify(r.body))
       assert.equal(r.body.data.code, 'NO_MAIL_SERVER')
