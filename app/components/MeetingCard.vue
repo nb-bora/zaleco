@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {
-  mdiVideoOutline, mdiAccountMultipleOutline, mdiDotsVertical, mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy,
-  mdiRecordCircleOutline, mdiCheck, mdiRepeat, mdiDoorOpen, mdiCalendarBlankOutline, mdiClockOutline, mdiTimerSandEmpty, mdiInformationOutline,
-  mdiCheckCircleOutline, mdiAccountGroupOutline,
+  mdiVideoOutline, mdiDotsVertical, mdiPencilOutline, mdiCloseCircleOutline, mdiCalendarExport, mdiContentCopy,
+  mdiRecordCircleOutline, mdiCheck, mdiRepeat, mdiDoorOpen, mdiClockOutline, mdiTimerSandEmpty, mdiInformationOutline,
+  mdiCheckCircleOutline,
 } from '@mdi/js'
 import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
 
@@ -10,11 +10,15 @@ import type { MeetingItem } from '~/components/ScheduleMeetingDialog.vue'
 const props = defineProps<{ m: MeetingItem, mode: 'upcoming' | 'past', orgId?: string, tz: string, now: number, copied?: boolean, busy?: boolean }>()
 const emit = defineEmits<{ open: [], edit: [], cancel: [], copy: [], recordings: [], rsvp: [v: 'yes' | 'no' | 'maybe'] }>()
 
-const day = computed(() => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: props.tz }))
 const hm = computed(() => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: props.tz }))
 const start = computed(() => (props.m.scheduledAt ? new Date(props.m.scheduledAt) : null))
 const mins = computed(() => props.m.durationMin ?? 60)
-const dateLabel = computed(() => (start.value ? day.value.format(start.value).replace(/\.$/, '') : 'Sans date'))
+// Pastille de date : jour de la semaine, numéro et mois.
+const tile = computed(() => {
+  if (!start.value) return { dow: '', day: '–', mon: '' }
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', { ...o, timeZone: props.tz }).format(start.value!).replace(/\.$/, '')
+  return { dow: f({ weekday: 'short' }), day: f({ day: 'numeric' }), mon: f({ month: 'short' }) }
+})
 const timeLabel = computed(() => (start.value ? `${hm.value.format(start.value)} – ${hm.value.format(new Date(start.value.getTime() + mins.value * 60_000))}` : ''))
 const durLabel = computed(() => (mins.value < 60 ? `${mins.value} min` : `${Math.floor(mins.value / 60)} h${mins.value % 60 ? String(mins.value % 60).padStart(2, '0') : ''}`))
 
@@ -47,7 +51,11 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
 
 <template>
   <article class="zk-mc" :class="[tone, { 'is-cancelled': m.cancelledAt, 'is-live': status.tone === 'live' }]" data-test="meeting-card">
-    <span class="zk-mc__icon" aria-hidden="true"><v-icon :icon="m.groupName ? mdiAccountGroupOutline : m.invitees.length ? mdiAccountMultipleOutline : mdiVideoOutline" size="24" /></span>
+    <span class="zk-mc__icon" aria-hidden="true">
+      <span class="zk-mc__dow">{{ tile.dow }}</span>
+      <strong class="zk-mc__day zk-tabular">{{ tile.day }}</strong>
+      <span class="zk-mc__mon">{{ tile.mon }}</span>
+    </span>
 
     <div class="zk-mc__main">
       <div class="zk-mc__top">
@@ -64,7 +72,6 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
       <p v-if="m.description" class="zk-mc__desc">{{ m.description }}</p>
 
       <ul class="zk-mc__facts">
-        <li><v-icon :icon="mdiCalendarBlankOutline" size="15" />{{ dateLabel }}</li>
         <li><v-icon :icon="mdiClockOutline" size="15" /><span class="zk-tabular">{{ timeLabel }}</span></li>
         <li><v-icon :icon="mdiTimerSandEmpty" size="15" />{{ durLabel }}</li>
         <li v-if="startsIn" class="zk-mc__rel">{{ startsIn }}</li>
@@ -95,10 +102,10 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
 
     <div class="zk-mc__side">
       <template v-if="canAct">
-        <v-btn v-if="joinable" color="primary" variant="flat" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${m.code}`">{{ m.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
-        <v-btn v-else variant="tonal" :to="`/appel/${orgId}/${m.code}`">Salle d'attente</v-btn>
+        <v-btn v-if="joinable" color="primary" variant="flat" rounded="pill" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${m.code}`">{{ m.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
+        <v-btn v-else variant="tonal" rounded="pill" :to="`/appel/${orgId}/${m.code}`">Salle d'attente</v-btn>
       </template>
-      <v-btn v-if="m.recordings" variant="tonal" :prepend-icon="mdiRecordCircleOutline" @click="emit('recordings')">{{ m.recordings }} enreg.</v-btn>
+      <v-btn v-if="m.recordings" variant="tonal" rounded="pill" :prepend-icon="mdiRecordCircleOutline" @click="emit('recordings')">{{ m.recordings }} enreg.</v-btn>
       <v-menu location="bottom end">
         <template #activator="{ props: mp }"><v-btn v-bind="mp" :icon="mdiDotsVertical" variant="text" size="small" aria-label="Actions de la réunion" /></template>
         <v-list density="compact" min-width="220">
@@ -121,19 +128,23 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
 
 <style scoped lang="scss">
 .zk-mc {
-  display: flex; align-items: flex-start; gap: 16px; padding: 16px 16px 16px 18px; border-radius: var(--zk-radius-lg);
+  display: flex; align-items: flex-start; gap: 16px; padding: 16px 16px 16px 16px; border-radius: var(--zk-radius-lg);
   background: rgb(var(--v-theme-surface)); border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease);
   &:hover { border-color: rgba(var(--v-border-color), 0.2); box-shadow: var(--zk-shadow-1); }
-  &.is-live { border-color: rgba(var(--v-theme-primary), 0.4); }
+  &.is-live { border-color: rgba(var(--v-theme-primary), 0.45); background: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), 0.09), transparent 55%), rgb(var(--v-theme-surface)); }
   &.is-cancelled { .zk-mc__title { text-decoration: line-through; color: rgba(var(--v-theme-on-surface), 0.55); } }
 
   &__icon {
-    flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 14px;
+    flex: none; width: 60px; padding: 8px 0 9px; display: grid; justify-items: center; align-content: center; gap: 1px; border-radius: 16px; line-height: 1.1;
     .is-mine & { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
     .is-other & { color: rgb(var(--v-theme-info)); background: rgba(var(--v-theme-info), 0.1); }
     .is-neutral & { color: rgba(var(--v-theme-on-surface), 0.55); background: rgba(var(--v-theme-on-surface), 0.06); }
+    .is-live & { color: rgb(var(--v-theme-on-primary)); background: rgb(var(--v-theme-primary)); }
   }
+  &__dow { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; opacity: 0.85; }
+  &__day { font-family: var(--zk-font-display); font-size: 1.5rem; font-weight: 700; }
+  &__mon { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.85; }
   &__main { flex: 1 1 auto; min-width: 0; }
   &__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   &__title { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--zk-font-display); font-size: 1rem; font-weight: 650; letter-spacing: -0.01em; }
@@ -176,8 +187,8 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
 
   @media (max-width: 720px) {
     flex-wrap: wrap; gap: 12px; padding: 14px;
-    &__icon { width: 44px; height: 44px; border-radius: 12px; }
-    &__main { flex-basis: calc(100% - 60px); }
+    &__icon { width: 52px; border-radius: 14px; }
+    &__main { flex-basis: calc(100% - 68px); }
     &__side { flex-basis: 100%; justify-content: flex-end; align-self: stretch; > .v-btn:first-child { flex: 1 1 auto; } }
   }
 }

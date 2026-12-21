@@ -28,7 +28,13 @@ const admin = computed(() => session.canManage.value)
 const base = computed(() => `/api/orgs/${orgId.value}`)
 
 const route = useRoute()
-const tab = ref<'resources' | 'buildings' | 'features' | 'requests' | 'insights'>(route.query.onglet === 'demandes' ? 'requests' : 'resources')
+type Tab = 'resources' | 'buildings' | 'features' | 'requests' | 'insights'
+// L'onglet et la fenêtre ouverte vivent dans l'URL (?onglet=…&dialog=…&id=…) : un rechargement les retrouve.
+const TAB_SLUG: Record<Tab, string> = { resources: 'ressources', buildings: 'batiments', features: 'equipements', insights: 'statistiques', requests: 'demandes' }
+const slugToTab = (v: unknown): Tab => (Object.keys(TAB_SLUG) as Tab[]).find(k => TAB_SLUG[k] === v) ?? 'resources'
+const router = useRouter()
+let restored = false
+const tab = ref<Tab>(slugToTab(route.query.onglet))
 const buildings = ref<Building[]>([])
 const features = ref<Feature[]>([])
 const resources = ref<Resource[]>([])
@@ -51,7 +57,7 @@ async function loadAll() {
     await loadResources()
     await loadPending()
     if (admin.value) loadOrgSettings()
-  } catch (e) { notify(errorMessage(e), 'error') } finally { loading.value = false }
+  } catch (e) { notify(errorMessage(e), 'error') } finally { loading.value = false; if (!restored) restoreFromUrl() }
 }
 async function loadResources() {
   const query: Record<string, string | number> = {}
@@ -326,6 +332,42 @@ const catItems = Object.entries(CATEGORY_LABEL).map(([value, title]) => ({ value
 const kindItems = Object.entries(FEATURE_KIND_LABEL).map(([value, title]) => ({ value, title }))
 const buildingItems = computed(() => buildings.value.map(b => ({ value: b.id, title: b.name ? `${b.name} (${b.code})` : b.code })))
 const featureItems = computed(() => features.value.map(x => ({ value: x.id, title: x.name })))
+
+// ------------------------------------------------------------ onglet et fenêtre dans l'URL
+const currentDialog = computed<{ dialog: string, id?: string } | null>(() => {
+  if (rDlg.value) return { dialog: 'ressource', id: rId.value ?? undefined }
+  if (bDlg.value) return { dialog: 'batiment', id: bId.value ?? undefined }
+  if (fDlg.value) return { dialog: 'equipement', id: fId.value ?? undefined }
+  if (sDlg.value) return { dialog: 'reglages', id: sDlg.value.id }
+  if (pDlg.value) return { dialog: 'planning', id: pDlg.value.id }
+  return null
+})
+function syncUrl() {
+  if (!restored) return
+  const q: Record<string, unknown> = { ...route.query }
+  delete q.onglet; delete q.dialog; delete q.id
+  if (tab.value !== 'resources') q.onglet = TAB_SLUG[tab.value]
+  const d = currentDialog.value
+  if (d) { q.dialog = d.dialog; if (d.id) q.id = d.id }
+  if (JSON.stringify(q) !== JSON.stringify(route.query)) router.replace({ query: q as Record<string, string> })
+}
+function restoreFromUrl() {
+  restored = true
+  if (tab.value === 'insights' && !admin.value) tab.value = 'resources'
+  const d = route.query.dialog
+  const id = typeof route.query.id === 'string' ? route.query.id : null
+  if (typeof d === 'string') {
+    if (d === 'planning') { const r = resources.value.find(x => x.id === id); if (r) openPlanning(r) }
+    else if (admin.value) {
+      if (d === 'ressource') { const r = resources.value.find(x => x.id === id); if (r || (!id && buildings.value.length)) openResource(r) }
+      else if (d === 'batiment') { const b = buildings.value.find(x => x.id === id); if (b || !id) openBuilding(b) }
+      else if (d === 'equipement') { const x = features.value.find(y => y.id === id); if (x || !id) openFeature(x) }
+      else if (d === 'reglages') { const r = resources.value.find(x => x.id === id); if (r) openSettings(r) }
+    }
+  }
+  syncUrl()
+}
+watch([tab, currentDialog], syncUrl)
 </script>
 
 <template>
@@ -793,9 +835,13 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
       <v-card class="zk-dlg">
         <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon" aria-hidden="true"><v-icon :icon="mdiToolboxOutline" size="22" /></span><span>{{ fId ? "Modifier l'équipement" : 'Nouvel équipement' }}</span></v-card-title>
         <v-card-text>
-          <v-alert v-if="fError" type="error" variant="tonal" class="mb-3">{{ fError }}</v-alert>
-          <v-text-field v-model="fForm.name" label="Nom" maxlength="60" hint="Sans virgule" />
-          <v-select v-model="fForm.kind" :items="kindItems" label="Type" hint="Visioconférence et téléphonie figurent dans le nom généré" persistent-hint />
+          <v-defaults-provider :defaults="formDefaults">
+            <v-alert v-if="fError" type="error" variant="tonal" class="mb-4" :icon="mdiAlertCircleOutline">{{ fError }}</v-alert>
+            <div class="zk-form">
+              <v-text-field v-model="fForm.name" :prepend-inner-icon="mdiRename" label="Nom" maxlength="60" hint="Sans virgule" persistent-hint />
+              <v-select v-model="fForm.kind" :prepend-inner-icon="mdiShapeOutline" :items="kindItems" label="Type" hint="Visioconférence et téléphonie figurent dans le nom généré" persistent-hint />
+            </div>
+          </v-defaults-provider>
         </v-card-text>
         <v-card-actions><v-spacer /><v-btn rounded="pill" @click="fDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="fBusy" data-test="save-feature" @click="saveFeature">Enregistrer</v-btn></v-card-actions>
       </v-card>

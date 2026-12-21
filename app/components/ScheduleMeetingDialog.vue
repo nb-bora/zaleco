@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiCalendarClock, mdiRepeat, mdiDoorOpen, mdiAlertOutline, mdiClose, mdiBellOutline, mdiCheck } from '@mdi/js'
+import { mdiMagnify, mdiCalendarClock, mdiRepeat, mdiDoorOpen, mdiAlertOutline, mdiClose, mdiBellOutline, mdiCheck, mdiFormatTitle, mdiCalendarBlankOutline, mdiClockOutline, mdiTimerSandEmpty, mdiTextBoxOutline, mdiAccountGroupOutline, mdiCalendarEnd } from '@mdi/js'
 import { MAX_RESOURCES_PER_MEETING } from '../../shared/utils/bookings'
 import { BUFFER_LABEL, applyBuffer, type BufferMode } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf, zonedParts, zonedToDate } from '../../shared/utils/timezone'
@@ -317,7 +317,7 @@ async function submit() {
 
 <template>
   <v-dialog v-model="open" max-width="600" scrollable :persistent="busy" content-class="zk-sched-layer">
-    <v-card class="zk-sched" rounded="xl" role="dialog" aria-labelledby="zk-sched-title">
+    <v-card class="zk-sched" role="dialog" aria-labelledby="zk-sched-title">
       <header class="zk-sched__head">
         <span class="zk-sched__ico" aria-hidden="true"><v-icon :icon="inSeries ? mdiRepeat : mdiCalendarClock" size="22" /></span>
         <h2 id="zk-sched-title" class="zk-sched__ttl">{{ editing ? (inSeries ? 'Modifier la réunion récurrente' : 'Modifier la réunion') : 'Planifier une réunion' }}</h2>
@@ -338,19 +338,19 @@ async function submit() {
             </p>
           </div>
           <label class="zk-sched__lbl" for="zk-s-title">Titre <span aria-hidden="true">*</span></label>
-          <v-text-field id="zk-s-title" v-model="title" placeholder="Ex. : Réunion équipe projet" maxlength="80" counter persistent-counter :hide-details="false" variant="outlined" density="comfortable" autofocus required :error-messages="titleError" />
+          <v-text-field id="zk-s-title" v-model="title" :prepend-inner-icon="mdiFormatTitle" placeholder="Ex. : Réunion équipe projet" maxlength="80" counter persistent-counter :hide-details="false" variant="outlined" density="comfortable" autofocus required :error-messages="titleError" />
           <div class="zk-sched__when" :class="{ 'zk-sched__when--two': seriesScope }">
             <div v-if="!seriesScope">
               <label class="zk-sched__lbl" for="zk-s-date">Date <span aria-hidden="true">*</span></label>
-              <v-text-field id="zk-s-date" v-model="date" type="date" :min="minDate" variant="outlined" density="comfortable" hide-details :error="inPast" required />
+              <v-text-field id="zk-s-date" v-model="date" :prepend-inner-icon="mdiCalendarBlankOutline" type="date" :min="minDate" variant="outlined" density="comfortable" hide-details :error="inPast" required />
             </div>
             <div>
               <label class="zk-sched__lbl" for="zk-s-time">Heure de début <span aria-hidden="true">*</span></label>
-              <v-text-field id="zk-s-time" v-model="time" type="time" variant="outlined" density="comfortable" hide-details :error="inPast" required />
+              <v-text-field id="zk-s-time" v-model="time" :prepend-inner-icon="mdiClockOutline" type="time" variant="outlined" density="comfortable" hide-details :error="inPast" required />
             </div>
             <div>
               <label class="zk-sched__lbl" for="zk-s-dur">Durée <span aria-hidden="true">*</span></label>
-              <v-select id="zk-s-dur" v-model="duration" :items="DURATIONS.map(d => ({ title: durLabel(d), value: d }))" variant="outlined" density="comfortable" hide-details />
+              <v-select id="zk-s-dur" v-model="duration" :prepend-inner-icon="mdiTimerSandEmpty" :items="DURATIONS.map(d => ({ title: durLabel(d), value: d }))" variant="outlined" density="comfortable" hide-details />
             </div>
           </div>
           <p class="zk-sched__tz">Heure de {{ cityOf(tz) }}</p>
@@ -360,7 +360,7 @@ async function submit() {
             <small v-if="marginHint">{{ marginHint }}</small>
           </div>
           <label class="zk-sched__lbl" for="zk-s-desc">Description (facultatif)</label>
-          <v-textarea id="zk-s-desc" v-model="description" placeholder="Ajoutez une description ou des notes…" maxlength="2000" counter persistent-counter :hide-details="false" rows="3" auto-grow variant="outlined" density="comfortable" />
+          <v-textarea id="zk-s-desc" v-model="description" :prepend-inner-icon="mdiTextBoxOutline" placeholder="Ajoutez une description ou des notes…" maxlength="2000" counter persistent-counter :hide-details="false" rows="3" auto-grow variant="outlined" density="comfortable" />
 
           <template v-if="!editing">
             <v-switch v-model="repeat" color="primary" density="comfortable" hide-details inset label="Répéter cette réunion" class="zk-sched__switch" />
@@ -379,13 +379,13 @@ async function submit() {
                   <v-btn value="until">Jusqu'au</v-btn>
                 </v-btn-toggle>
                 <v-text-field v-if="endMode === 'count'" :model-value="count" type="number" min="2" :max="MAX_OCCURRENCES" aria-label="Nombre de réunions" variant="outlined" density="compact" hide-details class="zk-sched__num" @update:model-value="v => (count = Number(v))" />
-                <v-text-field v-else v-model="until" type="date" :min="date" aria-label="Dernière date" variant="outlined" density="compact" hide-details class="zk-sched__until" />
+                <v-text-field v-else v-model="until" :prepend-inner-icon="mdiCalendarEnd" type="date" :min="date" aria-label="Dernière date" variant="outlined" density="compact" hide-details class="zk-sched__until" />
               </div>
               <p class="zk-sched__preview" aria-live="polite">{{ preview }}</p>
             </div>
           </template>
 
-          <v-select v-if="groupChoices.length" v-model="groupId" :items="groupChoices" item-title="name" item-value="id" label="Agenda de groupe" clearable density="compact" variant="outlined" hide-details class="mb-3" data-test="group-select" />
+          <v-select v-if="groupChoices.length" v-model="groupId" :prepend-inner-icon="mdiAccountGroupOutline" :items="groupChoices" item-title="name" item-value="id" label="Agenda de groupe" clearable density="compact" variant="outlined" hide-details class="mb-3" data-test="group-select" />
           <h3 class="zk-sched__h">Invités <small>({{ invitees.length }})</small></h3>
           <p class="zk-sched__hint"><v-icon :icon="mdiBellOutline" size="14" class="mr-1" />Chaque invité reçoit un e-mail avec l'invitation à ajouter à son agenda, puis un rappel 15 minutes avant.</p>
           <div v-if="chosen.length" class="zk-sched__chips" aria-label="Invités sélectionnés">
@@ -446,12 +446,17 @@ async function submit() {
 
 <style scoped lang="scss">
 .zk-sched {
-  display: flex; flex-direction: column; max-height: calc(100dvh - 48px);
+  display: flex; flex-direction: column; max-height: calc(100dvh - 48px); border-radius: 12px !important; overflow: hidden;
   &__head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 16px 14px 24px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
   &__ico { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
   &__ttl { flex: 1 1 auto; min-width: 0; font-size: 1.1rem; }
   &__body { flex: 1 1 auto; padding: 20px 24px 8px; overflow-y: auto; }
   &__foot { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); background: rgb(var(--v-theme-surface)); }
+  // Champs moins arrondis, icône discrète
+  :deep(.v-field) { --v-field-border-radius: 8px; border-radius: 8px; }
+  :deep(.v-field__outline) { --v-field-border-radius: 8px; }
+  :deep(.v-field__prepend-inner .v-icon) { opacity: 0.6; }
+  :deep(.v-textarea .v-field__prepend-inner) { align-self: flex-start; padding-top: 14px; }
   &__lbl { display: block; margin: 0 0 6px; font-size: 0.84rem; font-weight: 600; span { color: rgb(var(--v-theme-error)); } }
   &__tz { margin: 6px 0 14px; font-size: 0.76rem; color: rgba(var(--v-theme-on-surface), 0.55); }
   &__scope { margin-bottom: 14px; }
