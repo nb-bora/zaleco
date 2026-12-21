@@ -46,6 +46,12 @@ function switchOrg(id: string) {
   if (route.path.startsWith('/discussions/')) navigateTo('/discussions')
 }
 
+function skipToMain() {
+  const el = document.getElementById('zk-main')
+  el?.focus({ preventScroll: true })
+  el?.scrollIntoView({ block: 'start' })
+}
+
 // Liste des conversations : rafraîchie régulièrement pour les badges non lus.
 onMounted(() => {
   convs.refresh()
@@ -55,6 +61,9 @@ usePolling(() => convs.refresh(), 8000)
 </script>
 
 <template>
+  <!-- Lien d'évitement : premier élément atteint au clavier, il saute la navigation pour aller au contenu. -->
+  <a href="#zk-main" class="zk-skip" @click.prevent="skipToMain">Aller au contenu</a>
+
   <!-- Rail latéral (ordinateur, tablette) -->
   <v-navigation-drawer v-if="!mobile" permanent :width="84" class="zk-rail" border="0">
     <div class="zk-rail__inner">
@@ -179,7 +188,7 @@ usePolling(() => convs.refresh(), 8000)
     </div>
   </v-app-bar>
 
-  <v-main class="zk-main">
+  <v-main id="zk-main" tabindex="-1" class="zk-main">
     <v-alert v-if="!online" type="warning" density="compact" class="zk-offline" :icon="mdiWifiOff" rounded="0">
       Connexion perdue. Vos messages en attente partiront dès le retour du réseau.
     </v-alert>
@@ -383,6 +392,25 @@ usePolling(() => convs.refresh(), 8000)
 
 .zk-main {
   min-height: 100dvh;
+  &:focus { outline: none; }
+}
+
+.zk-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 3000;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+  color: rgb(var(--v-theme-on-primary));
+  background: rgb(var(--v-theme-primary));
+  box-shadow: var(--zk-shadow-2);
+  transform: translateY(-160%);
+  transition: transform 140ms var(--zk-ease);
+  &:focus { transform: none; }
 }
 
 .zk-offline {
