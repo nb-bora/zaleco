@@ -515,10 +515,11 @@ describe('inscription : politique et protections', () => {
     const [row] = await sql`SELECT ip FROM auth_attempts WHERE kind = 'register' AND email = ${`lot.${run}.0@test.zaleko.local`}`
     assert.ok(row?.ip, 'adresse enregistrée pour la tentative')
     try {
-      // limite − 1 inscriptions déjà faites dans l'heure (avec la vraie, on atteint exactement la limite).
+      // `limit` inscriptions déjà faites dans l'heure. Domaine volontairement différent de @test.zaleko.local : les fichiers de test
+      // exécutés en parallèle purgent « email LIKE '%@test.zaleko.local' » et feraient retomber le compteur sous la limite (course).
       await sql`INSERT INTO auth_attempts (kind, email, ip, success, created_at)
-                SELECT 'register', 'prefill.' || g || ${`.${run}@test.zaleko.local`}, ${row.ip}, true, now() - interval '5 minutes'
-                  FROM generate_series(1, ${limit - 1}) AS g`
+                SELECT 'register', 'prefill.' || g || ${`.${run}@quota.zaleko.invalid`}, ${row.ip}, true, now() - interval '5 minutes'
+                  FROM generate_series(1, ${limit}) AS g`
       const limited = await send(1)
       assert.equal(limited.status, 429, `${limit} inscriptions depuis la même adresse : la suivante doit être refusée`)
       assert.ok(limited.retryAfter > 0 && limited.retryAfter <= 3600, `Retry-After = ${limited.retryAfter}`)
