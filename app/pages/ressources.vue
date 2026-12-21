@@ -56,7 +56,7 @@ async function loadAll() {
     [buildings.value, features.value] = await Promise.all([api<Building[]>(`${base.value}/buildings`), api<Feature[]>(`${base.value}/features`)])
     await loadResources()
     await loadPending()
-    if (admin.value) loadOrgSettings()
+    if (admin.value) void loadOrgSettings()
   } catch (e) { notify(errorMessage(e), 'error') } finally { loading.value = false; if (!restored) restoreFromUrl() }
 }
 async function loadResources() {
@@ -151,8 +151,8 @@ const insTotals = computed(() => {
 })
 const useTone = (pct: number) => (pct >= 70 ? 'is-high' : pct >= 30 ? 'is-mid' : 'is-low')
 const insightsCsvUrl = computed(() => `${base.value}/resources/insights?from=${range.from}&to=${range.to}&format=csv`)
-watch(tab, (t) => { if (t === 'insights') loadInsights() })
-watch(() => [range.from, range.to], () => { if (tab.value === 'insights') loadInsights() })
+watch(tab, (t) => { if (t === 'insights') void loadInsights() })
+watch(() => [range.from, range.to], () => { if (tab.value === 'insights') void loadInsights() })
 const policyShort: Record<AutoAccept, string> = { conflict_free: 'Automatique', all: 'Tout accepté', manual: 'Sur approbation' }
 const policyIcon: Record<AutoAccept, string> = { conflict_free: mdiLightningBoltOutline, all: mdiCheckCircleOutline, manual: mdiAccountCheckOutline }
 const roomIcon: Record<ResourceCategory, string> = { conference_room: mdiDoorOpen, other: mdiToolboxOutline }
@@ -203,7 +203,7 @@ const buildingLabel = (b?: Building) => (b ? (b.name ? `${b.name}` : b.code) : '
 const buildingPlace = (b?: Building) => [b?.locality, b?.country].filter(Boolean).join(', ')
 const floorLabel = (n: string) => (/^-?\d+$/.test(n.trim()) ? (n.trim() === '0' ? 'Rez-de-chaussée' : `Étage ${n.trim()}`) : n)
 const counts = computed(() => ({ rooms: resources.value.length, buildings: buildings.value.length, pending: pending.value.length }))
-watch(orgId, async () => { await loadAll(); loadBusyNow() }, { immediate: true })
+watch(orgId, async () => { await loadAll(); void loadBusyNow() }, { immediate: true })
 let t: ReturnType<typeof setTimeout>
 watch(f, () => { clearTimeout(t); t = setTimeout(() => loadResources().catch(e => notify(errorMessage(e), 'error')), 250) }, { deep: true })
 watch(() => f.buildingId, () => { f.floor = null })
@@ -428,7 +428,7 @@ watch([tab, currentDialog], syncUrl)
       <v-tab v-if="admin || pending.length" value="requests" data-test="tab-requests"><v-icon :icon="mdiInboxArrowDownOutline" start />Demandes<v-badge v-if="pending.length" :content="pending.length" color="warning" inline class="ml-2" /></v-tab>
     </v-tabs>
 
-    <input ref="fileInput" type="file" accept=".csv,text/csv" hidden data-test="csv-file" @change="onFile">
+    <input id="zk-csv-file" ref="fileInput" aria-label="Importer un fichier CSV" type="file" accept=".csv,text/csv" hidden data-test="csv-file" @change="onFile">
 
     <!-- Ressources -->
     <section v-show="tab === 'resources'">

@@ -116,7 +116,7 @@ function cancelWaiting() {
 function scheduleWaitRetry() {
   waiting.value = true
   clearTimeout(waitTimer)
-  waitTimer = setTimeout(() => { if (waiting.value && !joining.value) join() }, 3000)
+  waitTimer = setTimeout(() => { if (waiting.value && !joining.value) void join() }, 3000)
 }
 async function cancelRequest() {
   cancelWaiting()
@@ -186,7 +186,7 @@ const startsText = computed(() => {
   const t = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
   return t.charAt(0).toUpperCase() + t.slice(1)
 })
-watch(waitMs, (v, o) => { if (o > 0 && v === 0) loadPreview() })
+watch(waitMs, (v, o) => { if (o > 0 && v === 0) void loadPreview() })
 
 // ---------------------------------------------------------------- en direct : enregistrement et salles de groupe
 const liveFeed = useCallLive(orgId, () => preview.value?.call.id)
@@ -255,7 +255,7 @@ async function backToMain(reason?: string) {
 watch(bo, (b, old) => {
   if (!b || room.phase.value !== 'in') return
   // Les salles se sont refermées : retour automatique à la salle principale.
-  if (currentBreakout.value && (b.status === 'draft' || b.status === 'none')) { backToMain('Les salles de groupe sont fermées : vous êtes de retour dans la salle principale.'); return }
+  if (currentBreakout.value && (b.status === 'draft' || b.status === 'none')) { void backToMain('Les salles de groupe sont fermées : vous êtes de retour dans la salle principale.'); return }
   if (b.status === 'draft' || b.status === 'none') { declined.value = false; broadcastMsg.value = null }
   // Message de l'organisateur (une seule fois par envoi).
   if (b.message && b.message.at !== seenMessage.value) { seenMessage.value = b.message.at; if (old) broadcastMsg.value = b.message.text }
@@ -267,7 +267,7 @@ const joinAt = ref<number | null>(null)
 const showPrompt = computed(() => breakoutOpen.value && !isHost.value && !currentBreakout.value && !declined.value && (!!myRoom.value || !!bo.value?.selfSelect) && !switchingRoom.value)
 watch(showPrompt, (v) => { joinAt.value = v && myRoom.value ? Date.now() + 10_000 : null })
 const autoLeft = computed(() => (joinAt.value ? Math.max(0, Math.ceil((joinAt.value - now.value) / 1000)) : null))
-watch(autoLeft, (v) => { if (v === 0 && showPrompt.value && myRoom.value) { joinAt.value = null; enterBreakout(myRoom.value.id) } })
+watch(autoLeft, (v) => { if (v === 0 && showPrompt.value && myRoom.value) { joinAt.value = null; void enterBreakout(myRoom.value.id) } })
 
 // ---------------------------------------------------------------- scène
 const pinnedId = ref<string | null>(null)
@@ -288,7 +288,7 @@ const panel = ref<'chat' | 'people' | 'rooms' | 'activity' | null>(null)
 function openPanel(p: 'chat' | 'people' | 'rooms' | 'activity') {
   panel.value = panel.value === p ? null : p
   room.openChat(panel.value === 'chat')
-  if (panel.value === 'people') loadMembers()
+  if (panel.value === 'people') void loadMembers()
 }
 
 // Invitations par e-mail : membres de l'organisation qui ne sont pas déjà dans la réunion.

@@ -86,9 +86,17 @@ async function load() {
 }
 // Aperçu « à venir » pour le bandeau d'en-tête, quel que soit l'onglet affiché.
 const upcomingAll = ref<MeetingItem[]>([])
+let pendingEditId: string | null = null
 async function loadUpcoming() {
   if (!orgId.value) return
   try { upcomingAll.value = await api<MeetingItem[]>(`/api/orgs/${orgId.value}/meetings`, { query: { scope: 'upcoming' } }) } catch { /* on garde l'aperçu précédent */ }
+  // Rechargement pendant la modification d'une réunion : on rouvre le formulaire dessus.
+  if (pendingEditId) {
+    const m = upcomingAll.value.find(x => x.id === pendingEditId)
+    pendingEditId = null
+    if (m && m.mine && !dialog.value) edit(m)
+    else syncDialogUrl()
+  }
 }
 const summary = computed(() => {
   const today = zonedParts(new Date(now.value), tz.value).date
@@ -213,15 +221,33 @@ function plan() { slot.value = null; editing.value = null; dialog.value = true }
 // Liens profonds (palette de commandes, accueil) : ?onglet=calendrier|passees, ?planifier=1 ouvre la planification.
 const route = useRoute()
 const router = useRouter()
+let restoredDialog = false
 const TAB_OF_QUERY: Record<string, typeof tab.value> = { 'a-venir': 'upcoming', 'passees': 'past', 'calendrier': 'calendar' }
 watch(() => route.query, (q) => {
   const t = typeof q.onglet === 'string' ? TAB_OF_QUERY[q.onglet] : undefined
   if (t) tab.value = t
   if (q.planifier) {
     plan()
-    router.replace({ query: { ...q, planifier: undefined } })
+    router.replace({ query: { ...q, planifier: undefined, dialog: 'planifier' } })
+    restoredDialog = true
+  }
+  // La fenêtre de planification est dans l'adresse (?dialog=planifier, ou ?dialog=modifier&id=…) : un rechargement la rouvre.
+  if (!dialog.value && !restoredDialog) {
+    restoredDialog = true
+    if (q.dialog === 'planifier') plan()
+    else if (q.dialog === 'modifier' && typeof q.id === 'string') pendingEditId = q.id
   }
 }, { immediate: true })
+function syncDialogUrl() {
+  const q: Record<string, unknown> = { ...route.query }
+  delete q.dialog; delete q.id
+  if (dialog.value) {
+    q.dialog = editing.value ? 'modifier' : 'planifier'
+    if (editing.value) q.id = editing.value.id
+  }
+  if (JSON.stringify(q) !== JSON.stringify(route.query)) router.replace({ query: q as Record<string, string> })
+}
+watch([dialog, editing], () => { restoredDialog = true; syncDialogUrl() })
 function edit(m: MeetingItem) { slot.value = null; editing.value = m; dialog.value = true }
 async function copy(m: MeetingItem) {
   try { await navigator.clipboard.writeText(link(m)); copied.value = m.id; setTimeout(() => (copied.value = null), 2000) } catch { /* presse-papiers indisponible */ }

@@ -184,7 +184,7 @@ export function useCallRoom() {
     try { wake = await (navigator as any).wakeLock?.request('screen') } catch { /* non supporté ou refusé : sans importance */ }
   }
   function releaseWake() { wake?.release().catch(() => {}); wake = null }
-  if (import.meta.client) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && phase.value === 'in') keepAwake() })
+  if (import.meta.client) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && phase.value === 'in') void keepAwake() })
 
   const wrap = async (fn: () => Promise<unknown>) => { try { await fn() } catch (e) { error.value = deviceErrorMessage(e as Error) } sync() }
   const toggleMic = () => wrap(() => room!.localParticipant.setMicrophoneEnabled(!room!.localParticipant.isMicrophoneEnabled))

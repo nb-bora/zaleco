@@ -30,7 +30,7 @@ async function load() {
     loading.value = false
   }
 }
-watch(open, (v) => { if (v) load(); else { current.value = null; confirmId.value = null } })
+watch(open, (v) => { if (v) void load(); else { current.value = null; confirmId.value = null } })
 
 async function remove(r: Rec) {
   try {

@@ -46,7 +46,7 @@ const savingProfile = ref(false)
 // Fuseaux proposés : ceux du navigateur (liste complète), avec le fuseau courant garanti dans la liste.
 const TIMEZONES = (() => {
   const all = (typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []) as string[]
-  return [...new Set([...all, DEFAULT_TIMEZONE, 'UTC'])].sort()
+  return [...new Set([...all, DEFAULT_TIMEZONE, 'UTC'])].sort((a, b) => a.localeCompare(b))
 })()
 const tzItems = computed(() => TIMEZONES.map(z => ({ value: z, title: `${cityOf(z)} · ${z}` })))
 const profileDirty = computed(() => (displayName.value.trim() !== session.user.value?.displayName && displayName.value.trim().length > 0)
@@ -188,7 +188,7 @@ async function revokeOthers() {
     notify(errorMessage(e), 'error')
   } finally {
     revokingOthers.value = false
-    loadSessions()
+    void loadSessions()
   }
 }
 const initialOf = (email: string) => (email.trim()[0] ?? '?').toUpperCase()
@@ -511,10 +511,10 @@ async function revokeInvite(id: string) {
 }
 
 watch(tab, (t) => {
-  if (t === 'securite') loadSessions()
-  if (t === 'organisation') { loadMembers(); loadInvitations() }
+  if (t === 'securite') void loadSessions()
+  if (t === 'organisation') { void loadMembers(); void loadInvitations() }
 }, { immediate: true })
-watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisation') { feedback.value = null; loadMembers(); loadInvitations() } })
+watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisation') { feedback.value = null; void loadMembers(); void loadInvitations() } })
 </script>
 
 <template>
@@ -793,7 +793,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                 <v-progress-circular v-if="photoBusy" indeterminate size="18" width="2" />
                 <v-icon v-else :icon="mdiCameraOutline" size="18" />
               </button>
-              <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onPhotoPicked">
+              <input id="zk-photo-input" ref="photoInput" aria-label="Choisir une photo de profil" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onPhotoPicked">
             </div>
             <div class="min-w-0 flex-1-1">
               <h2 class="zk-pf__name text-truncate">{{ displayName || '—' }}</h2>

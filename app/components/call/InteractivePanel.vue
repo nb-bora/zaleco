@@ -37,7 +37,7 @@ const draft = ref('')
 function ask() {
   const text = draft.value.trim()
   if (!text) return
-  run(async () => { await api(`${base.value}/questions`, { method: 'POST', body: { body: text } }); draft.value = '' })
+  void run(async () => { await api(`${base.value}/questions`, { method: 'POST', body: { body: text } }); draft.value = '' })
 }
 const toggleVote = (q: QuestionState) => run(() => api(`${base.value}/questions/${q.id}/vote`, { method: 'POST', body: { on: !q.voted } }))
 const toggleAnswered = (q: QuestionState) => run(() => api(`${base.value}/questions/${q.id}/answer`, { method: 'POST', body: { answered: !q.answered } }))

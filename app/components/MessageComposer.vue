@@ -177,7 +177,7 @@ defineExpose({ focus: () => area.value?.focus(), addFiles })
     </div>
 
     <form v-else class="zk-composer" @submit.prevent="send">
-      <input ref="fileInput" type="file" multiple hidden @change="onPick">
+      <input id="zk-composer-file" ref="fileInput" type="file" multiple hidden aria-label="Joindre un fichier ou une image" @change="onPick">
       <v-btn :icon="mdiPaperclip" variant="text" size="40" class="zk-composer__tool" aria-label="Joindre un fichier ou une image" :disabled="disabled || !uploadBase" @click="fileInput?.click()" />
       <v-menu v-model="emojiOpen" location="top start" :close-on-content-click="false" offset="8">
         <template #activator="{ props: m }">

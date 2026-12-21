@@ -67,6 +67,11 @@ export interface UploadOptions {
   signal?: AbortSignal
 }
 
+/** Erreur de téléversement : une vraie `Error` qui garde `statusCode`, `data` et `aborted` pour les appelants. */
+function uploadError(message: string, extra: { statusCode?: number, data?: unknown, aborted?: boolean }) {
+  return Object.assign(new Error(message), extra)
+}
+
 /** Téléversement binaire brut avec progression (XMLHttpRequest : fetch ne mesure pas l'envoi). */
 export function uploadAttachment(base: string, file: Blob, o: UploadOptions): Promise<Att> {
   return new Promise((resolve, reject) => {
@@ -81,12 +86,11 @@ export function uploadAttachment(base: string, file: Blob, o: UploadOptions): Pr
     xhr.upload.onprogress = e => e.lengthComputable && o.onProgress?.(e.loaded / e.total)
     xhr.onload = () => {
       if (xhr.status === 201) return resolve(xhr.response as Att)
-      const err = { statusCode: xhr.status, data: xhr.response }
       if (xhr.status === 401) useSession().clear()
-      reject(err)
+      reject(uploadError('Échec du téléversement', { statusCode: xhr.status, data: xhr.response }))
     }
-    xhr.onerror = () => reject({ statusCode: 0 })
-    xhr.onabort = () => reject({ aborted: true })
+    xhr.onerror = () => reject(uploadError('Réseau indisponible', { statusCode: 0 }))
+    xhr.onabort = () => reject(uploadError('Téléversement annulé', { aborted: true }))
     o.signal?.addEventListener('abort', () => xhr.abort())
     xhr.send(file)
   })

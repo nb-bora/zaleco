@@ -83,7 +83,7 @@ export async function requestBookings(
 ): Promise<ResourceOutcome[]> {
   const todo = requests.filter(r => r.slots.length)
   if (!todo.length) return []
-  const ids = [...new Set(todo.map(r => r.resourceId))].sort()
+  const ids = [...new Set(todo.map(r => r.resourceId))].sort((a, b) => a.localeCompare(b))
   const locked = await tx`SELECT id FROM resources WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`
   if (locked.length !== ids.length) throw createError({ statusCode: 400, message: 'Ressource inconnue.', data: { field: 'resourceIds' } })
 

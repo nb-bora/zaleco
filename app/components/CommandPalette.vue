@@ -129,7 +129,7 @@ watch(open, async (v) => {
   if (!v) return
   query.value = ''
   active.value = 0
-  loadData()
+  void loadData()
   await nextTick()
   input.value?.focus()
 })
@@ -167,7 +167,7 @@ const resultId = (i: number) => `zk-cmd-opt-${i}`
       <div class="zk-cmd__search">
         <v-icon :icon="mdiMagnify" size="20" class="zk-cmd__glass" />
         <input
-          ref="input" v-model="query" class="zk-cmd__input" type="text" placeholder="Rechercher une page, une personne, une réunion… ou saisir un code"
+          id="zk-cmd-input" ref="input" v-model="query" class="zk-cmd__input" type="text" aria-label="Rechercher dans ZALEKO" placeholder="Rechercher une page, une personne, une réunion… ou saisir un code"
           role="combobox" aria-expanded="true" aria-controls="zk-cmd-list" aria-autocomplete="list" :aria-activedescendant="results.length ? resultId(active) : undefined"
           autocomplete="off" spellcheck="false" data-test="command-input"
           @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)" @keydown.enter.prevent="pick()" @keydown.esc.prevent="open = false"

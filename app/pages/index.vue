@@ -88,11 +88,11 @@ async function loadWeek() {
 
 onMounted(() => {
   didMeet.value = localStorage.getItem('zk-did-meet') === '1'
-  loadLive(); loadInvites(); loadMembers(); loadAgenda(); loadWeek()
+  void loadLive(); void loadInvites(); void loadMembers(); void loadAgenda(); void loadWeek()
 })
 usePolling(loadLive, 15000) // une réunion qui démarre apparaît sans recharger
-usePolling(() => { nowMs.value = Date.now(); loadAgenda() }, 60000)
-watch(orgId, () => { members.value = []; today.value = []; agendaReady.value = false; loadMembers(); loadLive(); loadAgenda(); loadWeek() })
+usePolling(() => { nowMs.value = Date.now(); void loadAgenda() }, 60000)
+watch(orgId, () => { members.value = []; today.value = []; agendaReady.value = false; void loadMembers(); void loadLive(); void loadAgenda(); void loadWeek() })
 
 function startMeeting() {
   localStorage.setItem('zk-did-meet', '1')
@@ -370,7 +370,7 @@ const status = [
                     <v-icon v-else-if="c.kind === 'group'" :icon="mdiAccountGroup" size="13" class="zk-subtle flex-none" aria-label="Groupe" />
                   </span>
                   <span class="zk-conv__preview">
-                    <template v-for="p in [previews.get(c.id)!]" :key="c.id">
+                    <template v-for="p in [previews.get(c.id)!]" :key="`${c.id}-${p.kind}`">
                       <span v-if="p.who" class="zk-subtle">{{ p.who }} : </span>
                       <v-icon v-if="previewIcon(p.kind)" :icon="previewIcon(p.kind)!" size="13" class="mr-1" style="vertical-align: -2px" />
                       <span :class="{ 'font-italic': p.kind === 'none' || p.kind === 'encrypted' }">{{ p.text }}</span>

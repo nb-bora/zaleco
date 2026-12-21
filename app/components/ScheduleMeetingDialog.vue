@@ -162,7 +162,7 @@ async function checkRooms() {
 }
 watch([startDate, duration, () => invitees.value.join(','), seriesScope, open], () => {
   clearTimeout(availTimer)
-  availTimer = setTimeout(() => { checkAvailability(); checkRooms() }, 300)
+  availTimer = setTimeout(() => { void checkAvailability(); void checkRooms() }, 300)
 })
 
 const rule = computed<Rule>(() => {
@@ -174,8 +174,56 @@ const rule = computed<Rule>(() => {
 })
 const preview = computed(() => (repeat.value && date.value && time.value ? recurrenceText(rule.value, time.value.slice(0, 5), date.value) : ''))
 
+// Brouillon : le formulaire survit à un rafraîchissement de la page (sessionStorage, propre à l'onglet).
+// Il est effacé à la fermeture de la boîte (annulation ou enregistrement) et quand on quitte la page dans l'application.
+const DRAFT_KEY = 'zk-sched-draft'
+const draftReady = ref(false)
+const draftSnapshot = computed(() => ({
+  title: title.value, description: description.value, date: date.value, time: time.value, duration: duration.value, invitees: invitees.value,
+  repeat: repeat.value, freq: freq.value, interval: interval.value, weekdays: weekdays.value, endMode: endMode.value, count: count.value, until: until.value,
+  resourceIds: resourceIds.value, groupId: groupId.value, scope: scope.value, useMargin: useMargin.value,
+}))
+const draftOwner = () => ({ org: session.currentOrg.value?.id ?? null, meeting: props.meeting?.id ?? null })
+function readDraft(): Record<string, any> | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY)
+    if (!raw) return null
+    const d = JSON.parse(raw) as { owner: { org: string | null, meeting: string | null }, fields: Record<string, any> }
+    const o = draftOwner()
+    return d.owner.org === o.org && d.owner.meeting === o.meeting ? d.fields : null
+  } catch { return null }
+}
+function clearDraft() { try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* stockage indisponible */ } }
+function applyDraft(d: Record<string, any>) {
+  if (typeof d.title === 'string') title.value = d.title
+  if (typeof d.description === 'string') description.value = d.description
+  if (typeof d.date === 'string' && d.date) date.value = d.date
+  if (typeof d.time === 'string' && d.time) time.value = d.time
+  if (typeof d.duration === 'number') duration.value = d.duration
+  if (Array.isArray(d.invitees)) invitees.value = d.invitees.filter((x: unknown) => typeof x === 'string')
+  if (typeof d.repeat === 'boolean') repeat.value = d.repeat
+  if (d.freq === 'daily' || d.freq === 'weekly' || d.freq === 'monthly') freq.value = d.freq
+  if (typeof d.interval === 'number') interval.value = d.interval
+  if (Array.isArray(d.weekdays) && d.weekdays.length) weekdays.value = d.weekdays.filter((x: unknown) => typeof x === 'number')
+  if (d.endMode === 'count' || d.endMode === 'until') endMode.value = d.endMode
+  if (typeof d.count === 'number') count.value = d.count
+  if (typeof d.until === 'string' && d.until) until.value = d.until
+  if (Array.isArray(d.resourceIds)) resourceIds.value = d.resourceIds.filter((x: unknown) => typeof x === 'string')
+  if (d.groupId === null || typeof d.groupId === 'string') groupId.value = d.groupId
+  if (d.scope === 'occurrence' || d.scope === 'series') scope.value = d.scope
+  if (typeof d.useMargin === 'boolean') useMargin.value = d.useMargin
+}
+watch(draftSnapshot, (fields) => {
+  if (!open.value || !draftReady.value) return
+  try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ owner: draftOwner(), fields })) } catch { /* stockage indisponible */ }
+}, { deep: true })
+watch(open, (v, was) => { if (was && !v) clearDraft() })
+onBeforeUnmount(clearDraft)
+
 watch(open, async (v) => {
   if (!v) return
+  draftReady.value = false
+  const saved = readDraft()
   error.value = null
   fieldError.value = null
   search.value = ''
@@ -218,7 +266,9 @@ watch(open, async (v) => {
     const cs = await api<{ defaultDurationMin: number, me: { margin: BufferMode } }>(`/api/orgs/${orgId}/calendar-settings`).catch(() => null)
     if (cs) { orgDuration.value = cs.defaultDurationMin; margin.value = cs.me.margin; duration.value = cs.defaultDurationMin; useMargin.value = true }
   }
-  checkRooms()
+  if (saved) applyDraft(saved)
+  draftReady.value = true
+  void checkRooms()
 }, { immediate: true }) // immédiat : la boîte peut être montée déjà ouverte (lien ?planifier=1, palette de commandes)
 
 function toggleRoom(id: string) {
