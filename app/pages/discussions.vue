@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup, mdiLockOutline, mdiMagnifyRemoveOutline } from '@mdi/js'
+import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup, mdiLockOutline, mdiMagnifyRemoveOutline, mdiClose } from '@mdi/js'
+import { foldText } from '../../shared/utils/search'
 import { useDisplay } from 'vuetify'
 import type { ConversationSummary } from '~/composables/useConversations'
 
@@ -26,11 +27,14 @@ const filters = computed<{ value: Filter, label: string, count?: number }[]>(() 
 ])
 
 const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase()
+  // Sans accents ni casse ; cherche dans le nom, les membres et le dernier message (jamais dans un message chiffré).
+  const q = foldText(search.value.trim())
   return convs.list.value.filter((c) => {
     if (filter.value === 'unread' && !convs.unread(c)) return false
     if (filter.value === 'group' && c.kind !== 'group') return false
-    return !q || convs.titleOf(c).toLowerCase().includes(q) || c.members.some(m => m.displayName.toLowerCase().includes(q))
+    if (!q) return true
+    const last = c.last && !c.last.encrypted ? c.last.body : ''
+    return foldText(`${convs.titleOf(c)} ${c.members.map(m => m.displayName).join(' ')} ${last}`).includes(q)
   })
 })
 
@@ -72,7 +76,11 @@ watch(() => route.query.nouveau, (v) => {
         </v-tooltip>
       </div>
       <div class="zk-chat__search">
-        <v-text-field v-model="search" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une personne ou un groupe" density="comfortable" variant="solo-filled" flat clearable hide-details rounded="lg" aria-label="Rechercher une discussion" />
+        <label class="zk-chat__field">
+          <v-icon :icon="mdiMagnify" size="18" />
+          <input v-model="search" type="search" placeholder="Rechercher une discussion…" aria-label="Rechercher une discussion" autocomplete="off" @keydown.esc="search = ''">
+          <button v-if="search" type="button" aria-label="Effacer la recherche" @click.prevent="search = ''"><v-icon :icon="mdiClose" size="16" /></button>
+        </label>
       </div>
       <div class="zk-chat__filters" role="tablist" aria-label="Filtrer les discussions">
         <button v-for="f in filters" :key="f.value" type="button" role="tab" class="zk-pill" :class="{ 'is-active': filter === f.value }" :aria-selected="filter === f.value" @click="filter = f.value">
@@ -154,6 +162,14 @@ watch(() => route.query.nouveau, (v) => {
   }
   &__sub { margin: 2px 0 0; font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.55); }
   &__search { padding: 0 16px 10px; }
+  &__field {
+    display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px 0 12px; border-radius: 12px; cursor: text;
+    background: rgb(var(--v-theme-background)); border: 1px solid rgba(var(--v-border-color), 0.14); color: rgba(var(--v-theme-on-surface), 0.55);
+    transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease);
+    &:focus-within { border-color: rgb(var(--v-theme-primary)); box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.14); background: rgb(var(--v-theme-surface)); }
+    input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: rgb(var(--v-theme-on-surface)); font: inherit; font-size: 0.9rem; &::placeholder { color: rgba(var(--v-theme-on-surface), 0.45); } &::-webkit-search-cancel-button { display: none; } }
+    button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.08); } }
+  }
   &__filters {
     display: flex;
     gap: 6px;
