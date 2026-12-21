@@ -319,11 +319,15 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
         <div class="min-w-0">
           <h1 class="zk-res__h1">Salles et ressources</h1>
           <p class="zk-res__lead">Réservez une salle ou un équipement depuis n'importe quelle réunion.</p>
-          <dl class="zk-res__stats" aria-label="Récapitulatif">
-            <div><dd class="zk-tabular">{{ counts.rooms }}</dd><dt>ressource{{ counts.rooms > 1 ? 's' : '' }}</dt></div>
-            <div><dd class="zk-tabular">{{ counts.buildings }}</dd><dt>bâtiment{{ counts.buildings > 1 ? 's' : '' }}</dt></div>
-            <div v-if="counts.pending" class="is-alert"><button type="button" class="zk-res__pendlink" @click="tab = 'requests'"><dd class="zk-tabular">{{ counts.pending }}</dd><dt>demande{{ counts.pending > 1 ? 's' : '' }} à traiter</dt></button></div>
-          </dl>
+          <div class="zk-res__statrow">
+            <dl class="zk-res__stats" aria-label="Récapitulatif">
+              <div><dt>ressource{{ counts.rooms > 1 ? 's' : '' }}</dt><dd class="zk-tabular">{{ counts.rooms }}</dd></div>
+              <div><dt>bâtiment{{ counts.buildings > 1 ? 's' : '' }}</dt><dd class="zk-tabular">{{ counts.buildings }}</dd></div>
+            </dl>
+            <button v-if="counts.pending" type="button" class="zk-res__pendlink" @click="tab = 'requests'">
+              <strong class="zk-tabular">{{ counts.pending }}</strong> demande{{ counts.pending > 1 ? 's' : '' }} à traiter
+            </button>
+          </div>
         </div>
       </div>
       <div v-if="admin" class="zk-res__cta">
@@ -364,10 +368,10 @@ const featureItems = computed(() => features.value.map(x => ({ value: x.id, titl
 
       <div class="zk-res__toolbar" role="search">
         <div class="zk-res__row">
-          <v-text-field v-model="f.q" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une salle, un équipement…" aria-label="Rechercher" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__search" />
-          <v-select v-model="f.buildingId" :items="buildingItems" :prepend-inner-icon="mdiDomain" placeholder="Bâtiment" aria-label="Bâtiment" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__sel" />
-          <v-select v-model="f.floor" :items="floorItems" :prepend-inner-icon="mdiStairs" placeholder="Étage" aria-label="Étage" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__sel zk-res__sel--sm" />
-          <v-text-field v-model.number="f.minCapacity" type="number" min="1" :prepend-inner-icon="mdiAccountGroupOutline" placeholder="Places ≥" aria-label="Capacité minimale" density="comfortable" hide-details variant="solo-filled" flat rounded="lg" clearable class="zk-res__sel zk-res__sel--sm" />
+          <v-text-field v-model="f.q" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une salle, un équipement…" aria-label="Rechercher" density="comfortable" hide-details variant="outlined" rounded="lg" clearable class="zk-res__search" />
+          <v-select v-model="f.buildingId" :items="buildingItems" :prepend-inner-icon="mdiDomain" placeholder="Bâtiment" aria-label="Bâtiment" density="comfortable" hide-details variant="outlined" rounded="lg" clearable class="zk-res__sel" />
+          <v-select v-model="f.floor" :items="floorItems" :prepend-inner-icon="mdiStairs" placeholder="Étage" aria-label="Étage" density="comfortable" hide-details variant="outlined" rounded="lg" clearable class="zk-res__sel zk-res__sel--sm" />
+          <v-text-field v-model.number="f.minCapacity" type="number" min="1" :prepend-inner-icon="mdiAccountGroupOutline" placeholder="Places ≥" aria-label="Capacité minimale" density="comfortable" hide-details variant="outlined" rounded="lg" clearable class="zk-res__sel zk-res__sel--sm" />
           <v-btn-toggle v-model="view" mandatory density="comfortable" variant="outlined" divided rounded="lg" class="zk-res__view" color="primary">
             <v-btn value="grid" :icon="mdiViewGridOutline" aria-label="Vue en cartes" />
             <v-btn value="list" :icon="mdiFormatListBulleted" aria-label="Vue en liste" />
@@ -729,22 +733,22 @@ $muted: rgba(var(--v-theme-on-surface), .62);
   &__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 20px; }
   &__title { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
   &__badge {
-    width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #fff; margin-top: 2px;
-    background: linear-gradient(135deg, rgb(var(--v-theme-primary)), rgba(var(--v-theme-primary), .78));
-    box-shadow: 0 8px 20px rgba(var(--v-theme-primary), .25);
+    width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 16px; margin-top: 2px;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1);
   }
   &__h1 { font-size: clamp(1.45rem, 2.4vw, 1.8rem); font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
   &__lead { margin: 4px 0 0; font-size: .95rem; color: $muted; }
+  &__statrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 10px; }
   &__stats {
-    display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; padding: 0;
+    display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0;
     > div { display: flex; align-items: baseline; gap: 5px; font-size: .88rem; color: $muted; }
     dd { margin: 0; font-weight: 700; font-size: 1rem; color: rgb(var(--v-theme-on-surface)); order: 0; }
     dt { order: 1; }
-    .is-alert { dd, dt { color: rgb(var(--v-theme-warning)); font-weight: 600; } }
   }
   &__pendlink {
-    display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 10px; border-radius: 999px; font: inherit; cursor: pointer; border: 0;
-    background: rgba(var(--v-theme-warning), .14); color: inherit; transition: background-color .15s;
+    display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 10px; border-radius: 999px; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; border: 0;
+    background: rgba(var(--v-theme-warning), .14); color: rgb(var(--v-theme-warning)); transition: background-color .15s;
+    strong { font-size: 1rem; }
     &:hover { background: rgba(var(--v-theme-warning), .24); }
     &:focus-visible { outline: 2px solid rgb(var(--v-theme-warning)); outline-offset: 2px; }
   }
