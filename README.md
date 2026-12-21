@@ -193,7 +193,7 @@ Le test de fumée ([`scripts/smoke.mjs`](scripts/smoke.mjs)) vérifie que l'inte
 
 - Les migrations sont **transactionnelles**, appliquées **avant** le déploiement : elles doivent rester compatibles avec la version encore en ligne (ajouter, ne pas supprimer dans la même livraison).
 - La migration ne s'exécute **jamais** pendant le build Vercel.
-- `vercel.json` déclare un cron **chaque minute** pour les rappels de réunion : cela demande un plan Vercel qui l'autorise (le plan Hobby limite les crons à une exécution par jour). Hors Vercel, un minuteur interne s'en charge.
+- Pas de cron Vercel (le plan Hobby les limite à une exécution par jour) : les rappels de réunion, la libération des salles et le planning quotidien sont déclenchés **chaque minute** par un planificateur externe (par ex. cron-job.org) qui appelle `GET /api/cron/meeting-reminders?dailyAfterHour=5` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`. Hors Vercel, un minuteur interne s'en charge.
 - L'offre Hobby de Vercel est réservée à un usage non commercial (à vérifier dans leurs conditions).
 
 ## Sécurité

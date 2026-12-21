@@ -3,8 +3,5 @@
   "framework": "nuxtjs",
   "git": {
     "deploymentEnabled": false
-  },
-  "crons": [
-    { "path": "/api/cron/meeting-reminders", "schedule": "* * * * *" }
-  ]
+  }
 }
