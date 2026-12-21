@@ -30,8 +30,13 @@ try {
     const exists = await sql`SELECT 1 FROM pg_roles WHERE rolname = 'zaleko_app'`
     if (!exists.length)
       await sql.unsafe(`CREATE ROLE zaleko_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '${pwd.replaceAll("'", "''")}'`)
-    else
-      await sql.unsafe(`ALTER ROLE zaleko_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${pwd.replaceAll("'", "''")}'`)
+    else {
+      // Un propriétaire non superutilisateur (Neon, etc.) n'a pas le droit de citer SUPERUSER/BYPASSRLS, même pour les
+      // laisser à NO : on ne les ré-impose que si le compte admin est superutilisateur. L'audit plus bas échoue de toute façon
+      // si le rôle applicatif est privilégié.
+      const [{ su }] = await sql`SELECT rolsuper AS su FROM pg_roles WHERE rolname = current_user`
+      await sql.unsafe(`ALTER ROLE zaleko_app LOGIN ${su ? 'NOSUPERUSER NOBYPASSRLS ' : ''}PASSWORD '${pwd.replaceAll("'", "''")}'`)
+    }
     await sql.unsafe(`
       GRANT USAGE ON SCHEMA public TO zaleko_app;
       GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO zaleko_app;
