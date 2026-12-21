@@ -4,6 +4,8 @@ import {
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
   mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock, mdiMapMarkerOutline, mdiCogOutline,
+  mdiEmailOutline, mdiBriefcaseOutline, mdiCrownOutline, mdiWeb, mdiLockOutline, mdiRefresh, mdiLinkVariant, mdiChevronDown,
+  mdiClockOutline, mdiShareVariantOutline, mdiSpeedometer, mdiCalendarBlankOutline,
 } from '@mdi/js'
 import { AUTO_ADD_LABEL, BUFFER_LABEL, DURATION_CHOICES, SHARE_LABEL, type AgendaShare, type AutoAdd, type BufferMode, type StatusKind, type WlBanner, type WorkKind, STATUS_LABEL, WL_BANNER_LABEL, WORK_KIND_LABEL } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
@@ -141,6 +143,12 @@ async function revoke(s: SessionRow) {
   } finally {
     revoking.value = null
   }
+}
+// Empreinte E2EE : copie pour la comparer avec l'interlocuteur.
+async function copyFingerprint() {
+  const f = e2ee.fingerprint.value
+  if (!f) return
+  try { await navigator.clipboard.writeText(f); notify('Empreinte copiée') } catch { notify('Copie impossible : sélectionnez l\'empreinte.', 'error') }
 }
 // ---------------------------------------------------------------- mot de passe
 const pwd = reactive({ current: '', next: '', show: false, busy: false, touched: false })
@@ -311,6 +319,12 @@ const bannerDraft = ref('')
 const NONE = '__none__'
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+/** Libellé d'un jour de la liste « Où je travaille » : « Aujourd'hui », « Demain », puis le jour de la semaine. */
+function dayParts(day: string, i: number) {
+  const d = new Date(`${day}T12:00:00`)
+  const weekday = d.toLocaleDateString('fr-FR', { weekday: 'long' })
+  return { name: i === 0 ? 'Aujourd\'hui' : i === 1 ? 'Demain' : weekday.charAt(0).toUpperCase() + weekday.slice(1), date: d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) }
+}
 async function loadUsage() {
   const orgId = session.currentOrg.value?.id
   if (orgId) usage.value = await api<NonNullable<typeof usage.value>>(`/api/orgs/${orgId}/my-usage`).catch(() => null)
@@ -521,87 +535,154 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
       <div class="zk-settings__content">
         <!-- PROFIL -->
         <!-- AGENDA -->
-        <section v-if="tab === 'agenda'" class="zk-panel" data-test="agenda-panel">
-          <div v-if="!cal" class="zk-card zk-card__body"><v-progress-linear indeterminate /></div>
+        <section v-if="tab === 'agenda'" class="zk-ag" data-test="agenda-panel">
+          <div v-if="!cal" class="zk-panel zk-card zk-card__body"><v-progress-linear indeterminate /></div>
           <template v-else>
-            <div class="zk-card zk-card__body mb-4">
-              <div class="zk-head">
-                <span class="zk-head__icon"><v-icon :icon="mdiCalendarClock" size="20" /></span>
-                <div>
-                  <h2 class="zk-head__title">Mes préférences d'agenda</h2>
-                  <p class="zk-muted text-body-2 mb-0">Elles s'appliquent à votre compte dans l'organisation « {{ session.currentOrg.value?.name }} ». « Comme l'organisation » suit son réglage.</p>
-                </div>
+            <!-- Repères -->
+            <div class="zk-panel zk-ag__facts" data-test="agenda-facts">
+              <div class="zk-ag__fact">
+                <span class="zk-ag__ficon"><v-icon :icon="mdiWeb" size="22" /></span>
+                <div class="min-w-0"><span class="zk-eyebrow">Fuseau horaire</span><strong class="d-block">{{ cityOf(session.user.value?.timezone ?? DEFAULT_TIMEZONE) }}</strong></div>
               </div>
-              <v-select :model-value="cal.me.own.margin ?? FOLLOW" :items="[{ value: FOLLOW, title: `Comme l'organisation (${BUFFER_LABEL[cal.margin]})` }, ...optionList(BUFFER_LABEL)]" label="Marge entre les réunions" hint="Proposée à la planification, pour les réunions de 30 minutes ou plus." persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => savePref({ margin: v === FOLLOW ? null : v })" />
-              <v-select :model-value="cal.me.own.autoAdd ?? FOLLOW" :items="[{ value: FOLLOW, title: `Comme l'organisation (${AUTO_ADD_LABEL[cal.autoAddDefault]})` }, ...optionList(AUTO_ADD_LABEL).filter(o => !cal!.autoAddLocked || o.value !== 'all')]" label="Invitations dans mon agenda en lecture seule" :hint="cal.autoAddLocked ? 'Votre organisation impose de répondre avant qu\'une invitation apparaisse.' : 'Concerne le lien d\'abonnement (Google Agenda, Outlook…).'" persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => savePref({ autoAdd: v === FOLLOW ? null : v })" />
-              <v-select :model-value="cal.me.own.shareLevel ?? FOLLOW" :items="[{ value: FOLLOW, title: `Comme l'organisation (${SHARE_LABEL[cal.shareDefault]})` }, ...optionList(SHARE_LABEL)]" label="Partage de mon agenda avec les autres membres" hint="Les administrateurs voient toujours tout." persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => savePref({ shareLevel: v === FOLLOW ? null : v })" />
-              <v-switch :model-value="cal.me.timeInsights" :disabled="calBusy || !cal.timeInsights" color="primary" density="compact" hide-details label="Afficher mon temps passé en réunion" :messages="cal.timeInsights ? undefined : 'Désactivé par votre organisation.'" @update:model-value="v => savePref({ timeInsights: !!v })" />
+              <div class="zk-ag__fact">
+                <span class="zk-ag__ficon"><v-icon :icon="mdiClockOutline" size="22" /></span>
+                <div class="min-w-0"><span class="zk-eyebrow">Marge</span><strong class="d-block">{{ BUFFER_LABEL[cal.me.margin] }}</strong></div>
+              </div>
+              <div class="zk-ag__fact">
+                <span class="zk-ag__ficon"><v-icon :icon="mdiShareVariantOutline" size="22" /></span>
+                <div class="min-w-0"><span class="zk-eyebrow">Partage</span><strong class="d-block">{{ SHARE_LABEL[cal.me.shareLevel] }}</strong></div>
+              </div>
             </div>
 
-            <div v-if="cal.workingLocation" class="zk-card zk-card__body mb-4" data-test="my-working-location">
-              <div class="zk-head">
-                <span class="zk-head__icon"><v-icon :icon="mdiMapMarkerOutline" size="20" /></span>
-                <div>
+            <!-- Préférences personnelles -->
+            <div class="zk-panel zk-card">
+              <div class="zk-card__head">
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiCalendarClock" size="26" /></span>
+                <div class="min-w-0">
+                  <h2 class="zk-head__title">Mes préférences d'agenda</h2>
+                  <p class="zk-muted text-body-2 mb-0">S'appliquent à votre compte dans « {{ session.currentOrg.value?.name }} ». « Comme l'organisation » suit le réglage de l'organisation.</p>
+                </div>
+              </div>
+              <div class="zk-set">
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="pref-margin">Marge entre les réunions</div><div class="zk-set__hint">Proposée à la planification, pour les réunions de 30 minutes ou plus.</div></div>
+                  <v-select :model-value="cal.me.own.margin ?? FOLLOW" :items="[{ value: FOLLOW, title: `Organisation : ${BUFFER_LABEL[cal.margin]}` }, ...optionList(BUFFER_LABEL)]" density="compact" hide-details aria-labelledby="pref-margin" :disabled="calBusy" @update:model-value="v => savePref({ margin: v === FOLLOW ? null : v })" />
+                </div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="pref-autoadd">Invitations dans mon agenda en lecture seule</div><div class="zk-set__hint">{{ cal.autoAddLocked ? 'Votre organisation impose de répondre avant qu\'une invitation apparaisse.' : 'Concerne le lien d\'abonnement (Google Agenda, Outlook…).' }}</div></div>
+                  <v-select :model-value="cal.me.own.autoAdd ?? FOLLOW" :items="[{ value: FOLLOW, title: `Organisation : ${AUTO_ADD_LABEL[cal.autoAddDefault]}` }, ...optionList(AUTO_ADD_LABEL).filter(o => !cal!.autoAddLocked || o.value !== 'all')]" density="compact" hide-details aria-labelledby="pref-autoadd" :disabled="calBusy" @update:model-value="v => savePref({ autoAdd: v === FOLLOW ? null : v })" />
+                </div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="pref-share">Partage de mon agenda avec les autres membres</div><div class="zk-set__hint">Les administrateurs voient toujours tout.</div></div>
+                  <v-select :model-value="cal.me.own.shareLevel ?? FOLLOW" :items="[{ value: FOLLOW, title: `Organisation : ${SHARE_LABEL[cal.shareDefault]}` }, ...optionList(SHARE_LABEL)]" density="compact" hide-details aria-labelledby="pref-share" :disabled="calBusy" @update:model-value="v => savePref({ shareLevel: v === FOLLOW ? null : v })" />
+                </div>
+                <div class="zk-set__row zk-set__row--switch">
+                  <div><div class="zk-set__label" id="pref-insights">Afficher mon temps passé en réunion</div><div class="zk-set__hint">{{ cal.timeInsights ? 'Un résumé hebdomadaire apparaît sur votre accueil.' : 'Désactivé par votre organisation.' }}</div></div>
+                  <v-switch :model-value="cal.me.timeInsights" :disabled="calBusy || !cal.timeInsights" color="primary" density="compact" hide-details inset aria-labelledby="pref-insights" @update:model-value="v => savePref({ timeInsights: !!v })" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Où je travaille -->
+            <div v-if="cal.workingLocation" class="zk-panel zk-card" data-test="my-working-location">
+              <div class="zk-card__head">
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiMapMarkerOutline" size="26" /></span>
+                <div class="min-w-0">
                   <h2 class="zk-head__title">Où je travaille</h2>
                   <p class="zk-muted text-body-2 mb-0">Vos 7 prochains jours. Les salles du bâtiment où vous êtes sont suggérées aux organisateurs de réunions.</p>
                 </div>
               </div>
-              <div v-for="r in wlRows" :key="r.day" class="d-flex flex-wrap ga-3 align-center mb-2" data-test="wl-row">
-                <span class="text-body-2" style="min-width: 150px; text-transform: capitalize">{{ dayLabel(r.day) }}</span>
-                <v-select :model-value="r.kind ?? NONE" :items="[{ value: NONE, title: 'Non renseigné' }, ...optionList(WORK_KIND_LABEL)]" density="compact" hide-details style="max-width: 200px" aria-label="Lieu de travail" @update:model-value="v => setWl(r.day, v === NONE ? null : v, r.buildingId)" />
-                <v-select v-if="r.kind === 'office'" :model-value="r.buildingId ?? NONE" :items="[{ value: NONE, title: 'Bâtiment non précisé' }, ...wlBuildings.map(b => ({ value: b.id, title: b.name ?? b.code }))]" density="compact" hide-details style="max-width: 220px" aria-label="Bâtiment" @update:model-value="v => setWl(r.day, 'office', v === NONE ? null : v)" />
+              <div class="zk-set">
+                <div v-for="(r, i) in wlRows" :key="r.day" class="zk-set__row zk-set__row--day" :class="{ 'is-today': i === 0 }" data-test="wl-row">
+                  <div class="zk-day">
+                    <span class="zk-day__name">{{ dayParts(r.day, i).name }}</span>
+                    <span class="zk-set__hint">{{ dayParts(r.day, i).date }}</span>
+                  </div>
+                  <div class="zk-set__pair">
+                    <v-select :model-value="r.kind ?? NONE" :items="[{ value: NONE, title: 'Non renseigné' }, ...optionList(WORK_KIND_LABEL)]" density="compact" hide-details aria-label="Lieu de travail" @update:model-value="v => setWl(r.day, v === NONE ? null : v, r.buildingId)" />
+                    <v-select v-if="r.kind === 'office'" :model-value="r.buildingId ?? NONE" :items="[{ value: NONE, title: 'Bâtiment non précisé' }, ...wlBuildings.map(b => ({ value: b.id, title: b.name ?? b.code }))]" density="compact" hide-details aria-label="Bâtiment" @update:model-value="v => setWl(r.day, 'office', v === NONE ? null : v)" />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="zk-card zk-card__body mb-4" data-test="my-status">
-              <div class="zk-head">
-                <span class="zk-head__icon"><v-icon :icon="mdiCalendarClock" size="20" /></span>
-                <div>
+            <!-- Statuts -->
+            <div class="zk-panel zk-card" data-test="my-status">
+              <div class="zk-card__head">
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiCalendarClock" size="26" /></span>
+                <div class="min-w-0">
                   <h2 class="zk-head__title">Mes statuts</h2>
                   <p class="zk-muted text-body-2 mb-0">Absent du bureau ou temps de concentration : ces périodes vous rendent occupé pour les organisateurs de réunions.</p>
                 </div>
               </div>
-              <div class="d-flex flex-wrap ga-3 align-start mb-2">
-                <v-select v-model="blockDraft.kind" :items="optionList(STATUS_LABEL)" label="Statut" density="compact" hide-details style="max-width: 220px" data-test="block-kind" />
-                <v-text-field v-model="blockDraft.start" type="datetime-local" label="Début" density="compact" hide-details style="max-width: 220px" data-test="block-start" />
-                <v-text-field v-model="blockDraft.end" type="datetime-local" label="Fin" density="compact" hide-details style="max-width: 220px" data-test="block-end" />
-                <v-text-field v-model="blockDraft.message" label="Message (facultatif)" maxlength="200" density="compact" hide-details style="max-width: 260px" />
-                <v-btn color="primary" variant="tonal" :loading="blockBusy" :disabled="!blockDraft.start || !blockDraft.end" data-test="block-add" @click="addBlock">Programmer</v-btn>
-              </div>
-              <ul v-if="blocks.length" class="pa-0 mt-3" style="list-style: none">
-                <li v-for="b in blocks" :key="b.id" class="d-flex align-center ga-2 mb-1" data-test="block-row">
-                  <v-chip size="small" label>{{ STATUS_LABEL[b.kind] }}</v-chip>
-                  <span class="text-body-2">{{ fmtBlock(b.startsAt) }} → {{ fmtBlock(b.endsAt) }}<template v-if="b.message"> · {{ b.message }}</template></span>
-                  <v-btn :icon="mdiClose" size="x-small" variant="text" aria-label="Supprimer ce statut" @click="removeBlock(b.id)" />
+              <form class="zk-status-form" @submit.prevent="addBlock">
+                <v-select v-model="blockDraft.kind" :items="optionList(STATUS_LABEL)" label="Statut" density="compact" hide-details data-test="block-kind" />
+                <v-text-field v-model="blockDraft.start" type="datetime-local" label="Début" density="compact" hide-details data-test="block-start" />
+                <v-text-field v-model="blockDraft.end" type="datetime-local" label="Fin" density="compact" hide-details data-test="block-end" />
+                <v-text-field v-model="blockDraft.message" label="Message (facultatif)" maxlength="200" density="compact" hide-details class="zk-status-form__msg" />
+                <v-btn color="primary" type="submit" rounded="pill" :prepend-icon="mdiPlus" :loading="blockBusy" :disabled="!blockDraft.start || !blockDraft.end" data-test="block-add">Programmer</v-btn>
+              </form>
+              <ul v-if="blocks.length" class="zk-blocks">
+                <li v-for="b in blocks" :key="b.id" class="zk-blocks__item" data-test="block-row">
+                  <v-chip size="small" :color="b.kind === 'ooo' ? 'warning' : 'primary'" variant="tonal" :prepend-icon="mdiCalendarBlankOutline">{{ STATUS_LABEL[b.kind] }}</v-chip>
+                  <span class="zk-blocks__when zk-tabular">{{ fmtBlock(b.startsAt) }} → {{ fmtBlock(b.endsAt) }}</span>
+                  <span v-if="b.message" class="zk-blocks__msg zk-muted text-truncate">{{ b.message }}</span>
+                  <v-btn :icon="mdiClose" size="x-small" variant="text" class="ml-auto" aria-label="Supprimer ce statut" @click="removeBlock(b.id)" />
                 </li>
               </ul>
-              <p v-else class="zk-muted text-body-2 mt-2 mb-0">Aucun statut programmé.</p>
+              <p v-else class="zk-ag__none"><v-icon :icon="mdiCalendarBlankOutline" size="18" /> Aucun statut programmé.</p>
             </div>
 
-            <p v-if="usage" class="zk-muted text-body-2 mb-4" data-test="usage">Votre usage sur {{ usage.windowHours }} h : {{ usage.events.used }} / {{ usage.events.limit }} réunions créées, {{ usage.invitations.used }} / {{ usage.invitations.limit }} invitations.</p>
-            <div class="zk-card zk-card__body mb-4" data-test="groups">
-              <div class="zk-head">
-                <span class="zk-head__icon"><v-icon :icon="mdiDomain" size="20" /></span>
-                <div class="flex-1-1">
+            <!-- Usage -->
+            <div v-if="usage" class="zk-panel zk-card zk-card__body zk-usage" data-test="usage">
+              <div class="zk-usage__head">
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiSpeedometer" size="26" /></span>
+                <div><h2 class="zk-head__title">Mon usage</h2><p class="zk-muted text-body-2 mb-0">Sur les {{ usage.windowHours }} dernières heures.</p></div>
+              </div>
+              <div class="zk-usage__grid">
+                <div v-for="m in [{ label: 'Réunions créées', ...usage.events }, { label: 'Invitations envoyées', ...usage.invitations }]" :key="m.label" class="zk-usage__item">
+                  <div class="d-flex align-baseline justify-space-between">
+                    <span class="text-body-2">{{ m.label }}</span>
+                    <span class="zk-tabular zk-usage__num"><strong>{{ m.used }}</strong> <span class="zk-muted">/ {{ m.limit }}</span></span>
+                  </div>
+                  <v-progress-linear :model-value="Math.min(100, m.limit ? (m.used / m.limit) * 100 : 0)" height="8" rounded color="primary" bg-color="on-surface" bg-opacity="0.08" :aria-label="m.label" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Agendas de groupe -->
+            <div class="zk-panel zk-card" data-test="groups">
+              <div class="zk-card__head">
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiDomain" size="26" /></span>
+                <div class="min-w-0">
                   <h2 class="zk-head__title">Agendas de groupe</h2>
                   <p class="zk-muted text-body-2 mb-0">Un agenda partagé par une équipe ou un projet : rattachez-y des réunions à la planification.</p>
                 </div>
-                <v-btn color="primary" variant="tonal" :prepend-icon="mdiPlus" data-test="group-new" @click="newGroup">Nouveau</v-btn>
+                <v-btn color="primary" variant="tonal" rounded="pill" :prepend-icon="mdiPlus" data-test="group-new" @click="newGroup">Nouveau</v-btn>
               </div>
-              <p v-if="!groups.length" class="zk-muted text-body-2 mb-0">Aucun agenda de groupe.</p>
-              <div v-for="g in groups" :key="g.id" class="mb-3" data-test="group-row">
-                <div class="d-flex flex-wrap align-center ga-2">
-                  <strong>{{ g.name }}</strong>
-                  <v-chip size="x-small" label>{{ GROUP_VIS[g.visibility] }}</v-chip>
-                  <span class="zk-muted text-body-2">{{ g.memberCount }} membre{{ g.memberCount > 1 ? 's' : '' }} · {{ g.timezone }}</span>
-                  <v-spacer />
-                  <v-btn size="small" variant="text" data-test="group-open" @click="toggleGroup(g)">{{ gOpen === g.id ? 'Masquer' : 'Voir l\'agenda' }}</v-btn>
-                  <v-btn v-if="g.canManage" size="small" variant="text" @click="editGroup(g)">Modifier</v-btn>
-                  <v-btn v-if="g.canManage" size="small" variant="text" color="error" @click="removeGroup(g)">Supprimer</v-btn>
+              <p v-if="!groups.length" class="zk-ag__none"><v-icon :icon="mdiDomain" size="18" /> Aucun agenda de groupe pour le moment.</p>
+              <div v-for="g in groups" :key="g.id" class="zk-group" data-test="group-row">
+                <div class="zk-group__top">
+                  <span class="zk-group__badge" aria-hidden="true">{{ g.name.slice(0, 1).toUpperCase() }}</span>
+                  <div class="zk-group__info">
+                    <div class="d-flex flex-wrap align-center ga-2">
+                      <strong class="text-truncate">{{ g.name }}</strong>
+                      <v-chip size="x-small" label variant="tonal">{{ GROUP_VIS[g.visibility] }}</v-chip>
+                    </div>
+                    <div class="zk-set__hint">{{ g.memberCount }} membre{{ g.memberCount > 1 ? 's' : '' }} · {{ g.timezone }}</div>
+                    <p v-if="g.description" class="zk-muted text-body-2 mb-0 mt-1">{{ g.description }}</p>
+                  </div>
+                  <div class="zk-group__actions">
+                    <v-btn size="small" variant="tonal" rounded="pill" data-test="group-open" @click="toggleGroup(g)">{{ gOpen === g.id ? 'Masquer' : 'Voir l\'agenda' }}</v-btn>
+                    <v-btn v-if="g.canManage" size="small" variant="text" rounded="pill" @click="editGroup(g)">Modifier</v-btn>
+                    <v-btn v-if="g.canManage" size="small" variant="text" color="error" rounded="pill" @click="removeGroup(g)">Supprimer</v-btn>
+                  </div>
                 </div>
-                <p v-if="g.description" class="zk-muted text-body-2 mb-1">{{ g.description }}</p>
-                <ul v-if="gOpen === g.id" class="pa-0 mt-1" style="list-style: none" data-test="group-meetings">
-                  <li v-for="m in gMeetings" :key="m.id" class="text-body-2" :style="m.cancelled ? 'text-decoration: line-through; opacity: .6' : ''">{{ fmtBlock(m.scheduledAt) }} · {{ m.title }} ({{ m.durationMin }} min) — {{ m.organizer }}</li>
+                <ul v-if="gOpen === g.id" class="zk-group__meetings" data-test="group-meetings">
+                  <li v-for="m in gMeetings" :key="m.id" class="text-body-2" :class="{ 'is-cancelled': m.cancelled }">
+                    <span class="zk-tabular zk-muted">{{ fmtBlock(m.scheduledAt) }}</span>
+                    <span>{{ m.title }} <span class="zk-muted">({{ m.durationMin }} min) — {{ m.organizer }}</span></span>
+                  </li>
                   <li v-if="!gMeetings.length" class="zk-muted text-body-2">Aucune réunion dans les 30 prochains jours.</li>
                 </ul>
               </div>
@@ -627,40 +708,87 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               </v-card>
             </v-dialog>
 
-            <div v-if="session.canManage.value" class="zk-card zk-card__body" data-test="org-agenda">
-              <div class="zk-head">
-                <span class="zk-head__icon"><v-icon :icon="mdiDomain" size="20" /></span>
-                <div>
-                  <h2 class="zk-head__title">Agenda de l'organisation</h2>
+            <!-- Organisation (administrateurs) -->
+            <div v-if="session.canManage.value" class="zk-panel zk-card" data-test="org-agenda">
+              <div class="zk-card__head">
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiDomain" size="26" /></span>
+                <div class="min-w-0">
+                  <h2 class="zk-head__title">Agenda de l'organisation <v-chip size="x-small" label variant="tonal" color="primary">Administrateurs</v-chip></h2>
                   <p class="zk-muted text-body-2 mb-0">Réglages par défaut pour tous les membres. Chacun peut surcharger la marge, l'ajout des invitations et le partage.</p>
                 </div>
               </div>
-              <v-select :model-value="cal.defaultDurationMin" :items="DURATION_CHOICES.map(d => ({ value: d, title: `${d} minutes` }))" label="Durée par défaut d'une réunion" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ defaultDurationMin: v })" />
-              <v-select :model-value="cal.margin" :items="optionList(BUFFER_LABEL)" label="Marge par défaut" hint="Commencer plus tard ou finir plus tôt, pour les réunions de 30 minutes ou plus : le temps de passer à la suivante." persistent-hint class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ margin: v })" />
-              <v-select :model-value="cal.autoAddDefault" :items="optionList(AUTO_ADD_LABEL)" label="Invitations dans l'agenda en lecture seule : par défaut" class="mb-1" :disabled="calBusy || cal.autoAddLocked" @update:model-value="v => saveOrgCal({ autoAddDefault: v })" />
-              <v-switch :model-value="cal.autoAddLocked" color="primary" density="compact" hide-details label="Imposer à tous de répondre avant l'ajout d'une invitation" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ autoAddLocked: !!v })" />
-              <v-select :model-value="cal.shareDefault" :items="optionList(SHARE_LABEL)" label="Partage de l'agenda : par défaut" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ shareDefault: v })" />
-              <v-switch :model-value="cal.timeInsights" color="primary" density="compact" hide-details label="Permettre à chacun de voir son temps passé en réunion" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ timeInsights: !!v })" />
-              <p class="text-subtitle-2 mb-1">Lieu de travail</p>
-              <v-switch :model-value="cal.workingLocation" color="primary" density="compact" hide-details label="Permettre à chacun d'indiquer où il travaille" class="mb-2" data-test="wl-switch" :disabled="calBusy" @update:model-value="v => saveOrgCal({ workingLocation: !!v })" />
-              <template v-if="cal.workingLocation">
-                <v-select :model-value="cal.wlBanner" :items="optionList(WL_BANNER_LABEL)" label="Rappel quotidien : jusqu'à quand" class="mb-3" :disabled="calBusy" @update:model-value="v => saveOrgCal({ wlBanner: v })" />
-                <v-text-field v-if="cal.wlBanner === 'repeat'" :model-value="cal.wlRepeatDays" type="number" min="1" max="180" label="Revenir après (jours)" hint="De 1 à 180 jours après la fermeture du rappel." persistent-hint class="mb-3" :disabled="calBusy" @change="(e: Event) => saveOrgCal({ wlRepeatDays: Number((e.target as HTMLInputElement).value) })" />
-                <v-text-field v-model="bannerDraft" label="Texte du rappel" placeholder="Où travaillez-vous aujourd'hui ?" maxlength="100" counter class="mb-2" />
-                <v-btn variant="tonal" class="mb-4" :loading="calBusy" :disabled="(bannerDraft.trim() || null) === cal.wlBannerText" @click="saveOrgCal({ wlBannerText: bannerDraft.trim() || null })">Enregistrer le texte</v-btn>
-              </template>
-              <p class="text-subtitle-2 mb-1">Archivage</p>
-              <v-text-field v-model="archiveDraft" type="email" label="Adresse d'archivage" placeholder="archives@exemple.com" hint="Chaque création, modification ou annulation de réunion y est envoyée avec son invitation (.ics). Laissez vide pour désactiver." persistent-hint data-test="archive-email" />
-              <v-alert type="warning" variant="tonal" density="compact" class="text-body-2 my-3">Cette adresse reçoit le titre, la description, l'horaire, l'organisateur et les invités de toutes les réunions planifiées. Choisissez une boîte sûre.</v-alert>
-              <v-btn color="primary" variant="tonal" :loading="calBusy" :disabled="(archiveDraft.trim() || null) === cal.archiveEmail" data-test="save-archive" @click="saveOrgCal({ archiveEmail: archiveDraft.trim() || null })">Enregistrer l'adresse</v-btn>
+
+              <div class="zk-set">
+                <div class="zk-set__group">Réunions</div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="org-duration">Durée par défaut</div><div class="zk-set__hint">Durée proposée à la planification d'une réunion.</div></div>
+                  <v-select :model-value="cal.defaultDurationMin" :items="DURATION_CHOICES.map(d => ({ value: d, title: `${d} minutes` }))" density="compact" hide-details aria-labelledby="org-duration" :disabled="calBusy" @update:model-value="v => saveOrgCal({ defaultDurationMin: v })" />
+                </div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="org-margin">Marge par défaut</div><div class="zk-set__hint">Commencer plus tard ou finir plus tôt, pour les réunions de 30 minutes ou plus : le temps de passer à la suivante.</div></div>
+                  <v-select :model-value="cal.margin" :items="optionList(BUFFER_LABEL)" density="compact" hide-details aria-labelledby="org-margin" :disabled="calBusy" @update:model-value="v => saveOrgCal({ margin: v })" />
+                </div>
+
+                <div class="zk-set__group">Invitations et partage</div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="org-autoadd">Invitations dans l'agenda en lecture seule</div><div class="zk-set__hint">Valeur par défaut des membres.</div></div>
+                  <v-select :model-value="cal.autoAddDefault" :items="optionList(AUTO_ADD_LABEL)" density="compact" hide-details aria-labelledby="org-autoadd" :disabled="calBusy || cal.autoAddLocked" @update:model-value="v => saveOrgCal({ autoAddDefault: v })" />
+                </div>
+                <div class="zk-set__row zk-set__row--switch">
+                  <div><div class="zk-set__label" id="org-lock">Imposer de répondre avant l'ajout d'une invitation</div><div class="zk-set__hint">S'applique à tous les membres.</div></div>
+                  <v-switch :model-value="cal.autoAddLocked" color="primary" density="compact" hide-details inset aria-labelledby="org-lock" :disabled="calBusy" @update:model-value="v => saveOrgCal({ autoAddLocked: !!v })" />
+                </div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="org-share">Partage de l'agenda</div><div class="zk-set__hint">Valeur par défaut des membres.</div></div>
+                  <v-select :model-value="cal.shareDefault" :items="optionList(SHARE_LABEL)" density="compact" hide-details aria-labelledby="org-share" :disabled="calBusy" @update:model-value="v => saveOrgCal({ shareDefault: v })" />
+                </div>
+                <div class="zk-set__row zk-set__row--switch">
+                  <div><div class="zk-set__label" id="org-insights">Temps passé en réunion</div><div class="zk-set__hint">Permettre à chacun de voir son temps passé en réunion.</div></div>
+                  <v-switch :model-value="cal.timeInsights" color="primary" density="compact" hide-details inset aria-labelledby="org-insights" :disabled="calBusy" @update:model-value="v => saveOrgCal({ timeInsights: !!v })" />
+                </div>
+
+                <div class="zk-set__group">Lieu de travail</div>
+                <div class="zk-set__row zk-set__row--switch">
+                  <div><div class="zk-set__label" id="org-wl">Indiquer où l'on travaille</div><div class="zk-set__hint">Permettre à chacun d'indiquer son lieu de travail.</div></div>
+                  <v-switch :model-value="cal.workingLocation" color="primary" density="compact" hide-details inset aria-labelledby="org-wl" data-test="wl-switch" :disabled="calBusy" @update:model-value="v => saveOrgCal({ workingLocation: !!v })" />
+                </div>
+                <template v-if="cal.workingLocation">
+                  <div class="zk-set__row">
+                    <div><div class="zk-set__label" id="org-banner">Rappel quotidien</div><div class="zk-set__hint">Jusqu'à quand le rappel est affiché.</div></div>
+                    <v-select :model-value="cal.wlBanner" :items="optionList(WL_BANNER_LABEL)" density="compact" hide-details aria-labelledby="org-banner" :disabled="calBusy" @update:model-value="v => saveOrgCal({ wlBanner: v })" />
+                  </div>
+                  <div v-if="cal.wlBanner === 'repeat'" class="zk-set__row">
+                    <div><div class="zk-set__label" id="org-repeat">Revenir après (jours)</div><div class="zk-set__hint">De 1 à 180 jours après la fermeture du rappel.</div></div>
+                    <v-text-field :model-value="cal.wlRepeatDays" type="number" min="1" max="180" density="compact" hide-details aria-labelledby="org-repeat" :disabled="calBusy" @change="(e: Event) => saveOrgCal({ wlRepeatDays: Number((e.target as HTMLInputElement).value) })" />
+                  </div>
+                  <div class="zk-set__row">
+                    <div><div class="zk-set__label" id="org-bannertext">Texte du rappel</div><div class="zk-set__hint">{{ bannerDraft.length }} / 100 caractères</div></div>
+                    <div class="zk-set__inline">
+                      <v-text-field v-model="bannerDraft" placeholder="Où travaillez-vous aujourd'hui ?" maxlength="100" density="compact" hide-details aria-labelledby="org-bannertext" />
+                      <v-btn variant="tonal" :loading="calBusy" :disabled="(bannerDraft.trim() || null) === cal.wlBannerText" @click="saveOrgCal({ wlBannerText: bannerDraft.trim() || null })">Enregistrer</v-btn>
+                    </div>
+                  </div>
+                </template>
+
+                <div class="zk-set__group">Archivage</div>
+                <div class="zk-set__row">
+                  <div><div class="zk-set__label" id="org-archive">Adresse d'archivage</div><div class="zk-set__hint">Chaque création, modification ou annulation de réunion y est envoyée avec son invitation (.ics). Laissez vide pour désactiver.</div></div>
+                  <div class="zk-set__inline">
+                    <v-text-field v-model="archiveDraft" type="email" placeholder="archives@exemple.com" density="compact" hide-details aria-labelledby="org-archive" data-test="archive-email" />
+                    <v-btn color="primary" variant="tonal" :loading="calBusy" :disabled="(archiveDraft.trim() || null) === cal.archiveEmail" data-test="save-archive" @click="saveOrgCal({ archiveEmail: archiveDraft.trim() || null })">Enregistrer</v-btn>
+                  </div>
+                </div>
+                <v-alert type="warning" variant="tonal" density="compact" class="zk-set__alert text-body-2">Cette adresse reçoit le titre, la description, l'horaire, l'organisateur et les invités de toutes les réunions planifiées. Choisissez une boîte sûre.</v-alert>
+              </div>
             </div>
           </template>
         </section>
 
-        <section v-if="tab === 'profil'" class="zk-panel zk-card">
-          <div class="zk-hero">
-            <div class="zk-photo">
-              <UserAvatar :id="session.user.value?.id" :name="displayName || '?'" :src="session.user.value?.avatarUrl" :size="88" class="zk-hero__avatar" />
+        <section v-else-if="tab === 'profil'" class="zk-pf" data-test="profile-panel">
+          <!-- Identité -->
+          <div class="zk-panel zk-pf__hero">
+            <div class="zk-pf__photo">
+              <UserAvatar :id="session.user.value?.id" :name="displayName || '?'" :src="session.user.value?.avatarUrl" :size="104" class="zk-pf__avatar" />
               <button type="button" class="zk-photo__btn" :disabled="photoBusy" aria-label="Changer la photo de profil" @click="photoInput?.click()">
                 <v-progress-circular v-if="photoBusy" indeterminate size="18" width="2" />
                 <v-icon v-else :icon="mdiCameraOutline" size="18" />
@@ -668,105 +796,134 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               <input ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="onPhotoPicked">
             </div>
             <div class="min-w-0 flex-1-1">
-              <div class="zk-hero__name text-truncate">{{ displayName || '—' }}</div>
-              <div class="text-body-2 zk-muted d-flex align-center ga-1 flex-wrap">
+              <h2 class="zk-pf__name text-truncate">{{ displayName || '—' }}</h2>
+              <div class="zk-pf__mail">
+                <v-icon :icon="mdiEmailOutline" size="18" />
                 <span class="text-truncate">{{ session.user.value?.email }}</span>
-                <v-chip v-if="session.user.value?.emailVerified" size="x-small" color="success" variant="tonal" :prepend-icon="mdiCheckDecagram">Vérifiée</v-chip>
+                <v-chip v-if="session.user.value?.emailVerified" size="small" color="success" variant="tonal" :prepend-icon="mdiCheckDecagram">Vérifié</v-chip>
+                <v-chip v-else size="small" color="warning" variant="tonal">Non vérifié</v-chip>
               </div>
-              <div class="d-flex ga-2 mt-3 flex-wrap">
-                <v-btn size="small" variant="tonal" :prepend-icon="mdiCameraOutline" :loading="photoBusy" @click="photoInput?.click()">{{ session.user.value?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo' }}</v-btn>
-                <v-btn v-if="session.user.value?.avatarUrl" size="small" variant="text" color="error" :prepend-icon="mdiTrashCanOutline" :disabled="photoBusy" @click="removePhoto">Supprimer</v-btn>
+              <div class="d-flex ga-2 mt-4 flex-wrap">
+                <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiCameraOutline" :loading="photoBusy" @click="photoInput?.click()">{{ session.user.value?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo' }}</v-btn>
+                <v-btn v-if="session.user.value?.avatarUrl" variant="tonal" color="error" rounded="pill" :prepend-icon="mdiTrashCanOutline" :disabled="photoBusy" @click="removePhoto">Supprimer</v-btn>
+              </div>
+              <p class="zk-pf__tip">JPEG, PNG ou WebP · recadrée au carré automatiquement.</p>
+            </div>
+          </div>
+
+          <!-- Repères -->
+          <div class="zk-panel zk-pf__facts">
+            <div class="zk-pf__fact">
+              <span class="zk-pf__ficon"><v-icon :icon="mdiEmailOutline" size="22" /></span>
+              <div class="min-w-0">
+                <span class="zk-eyebrow">Adresse e-mail</span>
+                <strong :class="session.user.value?.emailVerified ? 'text-success' : 'text-warning'">{{ session.user.value?.emailVerified ? 'Vérifiée' : 'Non vérifiée' }}</strong>
+              </div>
+            </div>
+            <div class="zk-pf__fact">
+              <span class="zk-pf__ficon"><v-icon :icon="mdiBriefcaseOutline" size="22" /></span>
+              <div class="min-w-0 flex-1-1">
+                <span class="zk-eyebrow">Espace actuel</span>
+                <v-menu v-if="session.orgs.value.length > 1" location="bottom start">
+                  <template #activator="{ props }">
+                    <button v-bind="props" type="button" class="zk-pf__org" aria-label="Changer d'espace">
+                      <strong class="text-truncate">{{ session.currentOrg.value?.name ?? '—' }}</strong>
+                      <v-icon :icon="mdiChevronDown" size="18" />
+                    </button>
+                  </template>
+                  <v-list density="compact" min-width="220">
+                    <v-list-item v-for="o in session.orgs.value" :key="o.id" :title="o.name" :active="o.id === session.currentOrg.value?.id" @click="session.selectOrg(o.id)" />
+                  </v-list>
+                </v-menu>
+                <strong v-else class="text-truncate d-block">{{ session.currentOrg.value?.name ?? '—' }}</strong>
+              </div>
+            </div>
+            <div class="zk-pf__fact">
+              <span class="zk-pf__ficon"><v-icon :icon="mdiCrownOutline" size="22" /></span>
+              <div class="min-w-0">
+                <span class="zk-eyebrow">Votre rôle</span>
+                <strong>{{ roleLabel[session.currentOrg.value?.role ?? 'member'] }}</strong>
               </div>
             </div>
           </div>
-          <div class="zk-facts">
-            <div class="zk-fact">
-              <span class="zk-eyebrow">Adresse e-mail</span>
-              <strong :class="session.user.value?.emailVerified ? 'text-success' : 'text-warning'">{{ session.user.value?.emailVerified ? 'Vérifiée' : 'Non vérifiée' }}</strong>
-            </div>
-            <div class="zk-fact">
-              <span class="zk-eyebrow">Espace actuel</span>
-              <strong class="text-truncate">{{ session.currentOrg.value?.name ?? '—' }}</strong>
-            </div>
-            <div class="zk-fact">
-              <span class="zk-eyebrow">Votre rôle</span>
-              <strong>{{ roleLabel[session.currentOrg.value?.role ?? 'member'] }}</strong>
-            </div>
-          </div>
-          <div class="zk-card__body">
+
+          <!-- Informations personnelles -->
+          <div class="zk-panel zk-pf__card">
             <div class="zk-head">
-              <span class="zk-head__icon"><v-icon :icon="mdiAccountOutline" size="20" /></span>
+              <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiAccountOutline" size="26" /></span>
               <div>
                 <h2 class="zk-head__title">Informations personnelles</h2>
                 <p class="zk-muted text-body-2 mb-0">Votre nom est visible par les membres de vos organisations.</p>
               </div>
             </div>
             <v-form class="zk-settings__form zk-settings__form--2col" @submit.prevent="saveProfile">
-              <v-text-field v-model="displayName" label="Nom complet" maxlength="80" />
+              <v-text-field v-model="displayName" label="Nom complet" maxlength="80" counter persistent-counter :prepend-inner-icon="mdiAccountOutline" autocomplete="name" />
               <v-autocomplete
-                v-model="timezone" :items="tzItems" label="Fuseau horaire" item-title="title" item-value="value"
+                v-model="timezone" :items="tzItems" label="Fuseau horaire" item-title="title" item-value="value" :prepend-inner-icon="mdiWeb"
                 hint="Les réunions et les e-mails vous sont présentés à cette heure locale." persistent-hint
               />
-              <v-text-field :model-value="session.user.value?.email" label="Adresse e-mail" disabled hint="La modification de l'adresse n'est pas encore disponible." persistent-hint />
-              <div class="zk-actions zk-span">
+              <v-text-field :model-value="session.user.value?.email" label="Adresse e-mail" disabled :prepend-inner-icon="mdiEmailOutline" :append-inner-icon="mdiLockOutline" hint="Modification de l'adresse bientôt disponible." persistent-hint />
+              <div class="zk-actions zk-pf__save">
                 <span v-if="profileDirty" class="text-caption zk-muted">Modifications non enregistrées</span>
-                <v-btn color="primary" type="submit" :loading="savingProfile" :disabled="!profileDirty">Enregistrer</v-btn>
+                <v-btn color="primary" type="submit" size="large" :prepend-icon="mdiCheck" :loading="savingProfile" :disabled="!profileDirty">Enregistrer</v-btn>
               </div>
             </v-form>
           </div>
+
+          <!-- Agenda en lecture seule -->
+          <div class="zk-panel zk-pf__card" data-test="feed-card">
+            <div class="zk-head">
+              <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiCalendarSyncOutline" size="26" /></span>
+              <div>
+                <h2 class="zk-head__title">Agenda en lecture seule</h2>
+                <p class="zk-muted text-body-2 mb-0">
+                  Abonnez votre agenda (Google Agenda, Outlook, Apple Agenda) à ce lien : vos réunions planifiées y apparaissent et se mettent à jour.
+                  Le lien est secret ; renouvelez-le ou révoquez-le à tout moment.
+                </p>
+              </div>
+            </div>
+            <v-alert v-if="feedUrl" type="warning" variant="tonal" density="compact" class="text-body-2 mb-3">
+              Copiez ce lien maintenant : il ne sera plus affiché. Renouveler le lien rend l'ancien inutilisable.
+            </v-alert>
+            <div v-if="feedUrl || feedActive" class="zk-pf__link" :class="{ 'is-masked': !feedUrl }">
+              <v-icon :icon="mdiLinkVariant" size="20" />
+              <code>{{ feedUrl ?? 'Lien actif · masqué pour votre sécurité' }}</code>
+              <v-btn v-if="feedUrl" variant="outlined" rounded="pill" size="small" :prepend-icon="mdiContentCopy" @click="copyFeed">Copier</v-btn>
+            </div>
+            <p class="zk-pf__hint">
+              <v-icon :icon="mdiInformationOutline" size="16" />
+              {{ feedActive ? 'Un lien d\'abonnement est actif.' : 'Aucun lien d\'abonnement.' }}
+              Dans Google Agenda : « Autres agendas » › « À partir de l'URL ».
+            </p>
+            <div class="d-flex flex-wrap ga-3 mt-4">
+              <v-btn variant="outlined" color="primary" rounded="pill" :loading="feedBusy" :prepend-icon="feedActive ? mdiRefresh : mdiLinkVariantPlus" @click="createFeed">{{ feedActive ? 'Renouveler le lien' : 'Créer le lien' }}</v-btn>
+              <v-btn v-if="feedActive" variant="tonal" color="error" rounded="pill" :prepend-icon="mdiTrashCanOutline" :disabled="feedBusy" @click="revokeFeed">Révoquer</v-btn>
+            </div>
+          </div>
         </section>
 
-        <!-- SÉCURITÉ -->
-        <div v-if="tab === 'profil'" class="zk-panel zk-card zk-card__body">
-          <div class="zk-head">
-            <span class="zk-head__icon"><v-icon :icon="mdiCalendarSyncOutline" size="20" /></span>
-            <div>
-              <h2 class="zk-head__title">Agenda en lecture seule</h2>
-              <p class="zk-muted text-body-2 mb-0">
-                Abonnez votre agenda (Google Agenda, Outlook, Apple Agenda) à ce lien : vos réunions planifiées y apparaissent et se mettent à jour.
-                Le lien est secret ; renouvelez-le ou révoquez-le à tout moment.
-              </p>
-            </div>
-          </div>
-          <v-alert v-if="feedUrl" type="warning" variant="tonal" density="compact" class="text-body-2 mb-3">
-            Copiez ce lien maintenant : il ne sera plus affiché. Renouveler le lien rend l'ancien inutilisable.
-          </v-alert>
-          <div v-if="feedUrl" class="zk-feed mb-3">
-            <code class="zk-feed__url">{{ feedUrl }}</code>
-            <v-btn variant="tonal" size="small" :prepend-icon="mdiContentCopy" @click="copyFeed">Copier</v-btn>
-          </div>
-          <p class="text-body-2 zk-muted mb-3">
-            {{ feedActive ? 'Un lien d\'abonnement est actif.' : 'Aucun lien d\'abonnement.' }}
-            Dans Google Agenda : « Autres agendas » › « À partir de l'URL ».
-          </p>
-          <div class="d-flex flex-wrap ga-2">
-            <v-btn variant="tonal" color="primary" :loading="feedBusy" :prepend-icon="mdiLinkVariantPlus" @click="createFeed">{{ feedActive ? 'Renouveler le lien' : 'Créer le lien' }}</v-btn>
-            <v-btn v-if="feedActive" variant="text" color="error" :disabled="feedBusy" @click="revokeFeed">Révoquer</v-btn>
-          </div>
-        </div>
-
         <section v-else-if="tab === 'securite'" class="zk-sec">
-          <div class="zk-overview">
-            <div class="zk-overview__tile" :class="session.user.value?.emailVerified ? 'is-ok' : 'is-warn'">
-              <span class="zk-overview__icon"><v-icon :icon="mdiCheckDecagram" size="22" /></span>
-              <div><div class="zk-eyebrow">E-mail</div><strong>{{ session.user.value?.emailVerified ? 'Adresse vérifiée' : 'Non vérifiée' }}</strong></div>
+          <div class="zk-panel zk-sec__facts" data-test="security-facts">
+            <div class="zk-sec__fact">
+              <span class="zk-sec__ficon" :class="session.user.value?.emailVerified ? 'is-ok' : 'is-warn'"><v-icon :icon="mdiCheckDecagram" size="22" /></span>
+              <div class="min-w-0"><span class="zk-eyebrow">E-mail</span><strong :class="session.user.value?.emailVerified ? 'text-success' : 'text-warning'">{{ session.user.value?.emailVerified ? 'Adresse vérifiée' : 'Non vérifiée' }}</strong></div>
             </div>
-            <div class="zk-overview__tile">
-              <span class="zk-overview__icon"><v-icon :icon="mdiLaptop" size="22" /></span>
-              <div><div class="zk-eyebrow">Appareils</div><strong>{{ sessionsState === 'ready' ? `${sessions.length} connecté${sessions.length > 1 ? 's' : ''}` : '—' }}</strong></div>
+            <div class="zk-sec__fact">
+              <span class="zk-sec__ficon"><v-icon :icon="mdiLaptop" size="22" /></span>
+              <div class="min-w-0"><span class="zk-eyebrow">Appareils</span><strong>{{ sessionsState === 'ready' ? `${sessions.length} connecté${sessions.length > 1 ? 's' : ''}` : '—' }}</strong></div>
             </div>
-            <div class="zk-overview__tile">
-              <span class="zk-overview__icon"><v-icon :icon="mdiShieldLockOutline" size="22" /></span>
-              <div><div class="zk-eyebrow">Connexion</div><strong>Mot de passe</strong></div>
+            <div class="zk-sec__fact">
+              <span class="zk-sec__ficon" :class="e2ee.state.value === 'ready' ? 'is-ok' : undefined"><v-icon :icon="mdiLockOutline" size="22" /></span>
+              <div class="min-w-0"><span class="zk-eyebrow">Chiffrement</span><strong>{{ e2ee.state.value === 'ready' ? 'Actif sur cet appareil' : e2ee.state.value === 'error' ? 'Indisponible' : 'Préparation…' }}</strong></div>
             </div>
           </div>
 
           <!-- Mot de passe -->
-          <div class="zk-panel zk-card">
+          <div class="zk-panel zk-card zk-sec__card">
             <form novalidate @submit.prevent="changePassword">
               <div class="zk-card__body">
                 <div class="zk-head">
-                  <span class="zk-head__icon"><v-icon :icon="mdiShieldLockOutline" size="20" /></span>
+                  <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiShieldLockOutline" size="26" /></span>
                   <div>
                     <h2 class="zk-head__title">Mot de passe</h2>
                     <p class="zk-muted text-body-2 mb-0">Choisissez une phrase longue et unique, que vous n'utilisez nulle part ailleurs.</p>
@@ -789,21 +946,21 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               </div>
               <div class="zk-card__foot">
                 <p class="zk-card__note"><v-icon :icon="mdiInformationOutline" size="16" /> Vos autres appareils seront déconnectés et un e-mail de confirmation vous sera envoyé.</p>
-                <v-btn color="primary" type="submit" :loading="pwd.busy">Modifier le mot de passe</v-btn>
+                <v-btn color="primary" type="submit" size="large" :prepend-icon="mdiCheck" :loading="pwd.busy">Modifier le mot de passe</v-btn>
               </div>
             </form>
           </div>
 
           <!-- Appareils -->
-          <div class="zk-panel zk-card">
+          <div class="zk-panel zk-card zk-sec__card">
             <div class="zk-card__body zk-card__body--tight">
               <div class="zk-head mb-0">
-                <span class="zk-head__icon"><v-icon :icon="mdiCellphone" size="20" /></span>
+                <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiCellphone" size="26" /></span>
                 <div class="flex-1-1 min-w-0">
                   <h2 class="zk-head__title">Appareils connectés <span v-if="sessionsState === 'ready'" class="zk-count">{{ sessions.length }}</span></h2>
                   <p class="zk-muted text-body-2 mb-0">Déconnectez un appareil perdu ou inconnu : l'effet est immédiat.</p>
                 </div>
-                <v-btn v-if="otherSessions.length" class="flex-none" size="small" variant="tonal" color="error" :loading="revokingOthers" @click="revokeOthers">Déconnecter les autres</v-btn>
+                <v-btn v-if="otherSessions.length" class="flex-none" size="small" variant="tonal" color="error" rounded="pill" :prepend-icon="mdiLogout" :loading="revokingOthers" @click="revokeOthers">Déconnecter les autres</v-btn>
               </div>
             </div>
 
@@ -819,7 +976,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                 <div class="flex-1-1 min-w-0">
                   <div class="d-flex align-center ga-2 flex-wrap">
                     <span class="font-weight-semibold">{{ describeDevice(s.userAgent) }}</span>
-                    <v-chip v-if="s.current" size="x-small" color="success" variant="flat" :prepend-icon="mdiCheck">Cet appareil</v-chip>
+                    <v-chip v-if="s.current" size="small" color="success" variant="tonal" :prepend-icon="mdiCheck">Cet appareil</v-chip>
                   </div>
                   <div class="zk-devices__meta text-caption zk-muted">
                     <span>Activité {{ formatListDate(s.lastSeenAt) }}</span>
@@ -828,7 +985,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                   </div>
                 </div>
                 <v-btn
-                  :variant="s.current ? 'text' : 'outlined'" :color="s.current ? undefined : 'error'" size="small" :prepend-icon="mdiLogout"
+                  :variant="s.current ? 'tonal' : 'outlined'" :color="s.current ? undefined : 'error'" size="small" rounded="pill" :prepend-icon="mdiLogout"
                   :loading="revoking === s.id" @click="revoke(s)"
                 >
                   {{ s.current ? 'Se déconnecter' : 'Déconnecter' }}
@@ -838,11 +995,11 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
           </div>
 
           <!-- Chiffrement de bout en bout -->
-          <div class="zk-panel zk-card zk-card__body">
+          <div class="zk-panel zk-card zk-card__body zk-sec__card">
             <div class="zk-head">
-              <span class="zk-head__icon"><v-icon :icon="mdiShieldLockOutline" size="20" /></span>
+              <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiLockOutline" size="26" /></span>
               <div>
-                <h2 class="zk-head__title">Chiffrement de bout en bout</h2>
+                <h2 class="zk-head__title">Chiffrement de bout en bout <v-chip v-if="e2ee.state.value === 'ready'" size="small" color="success" variant="tonal" :prepend-icon="mdiCheck">Actif</v-chip></h2>
                 <p class="zk-muted text-body-2 mb-0">
                   Les discussions directes chiffrées ne sont lisibles que sur les appareils des deux personnes. Les clés sont stockées dans ce navigateur :
                   si vous videz ses données ou changez d'appareil, l'historique chiffré n'est pas récupérable (pas de sauvegarde pour l'instant).
@@ -850,7 +1007,10 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               </div>
             </div>
             <div v-if="e2ee.state.value === 'ready' && e2ee.fingerprint.value" class="zk-fp">
-              <div class="zk-eyebrow mb-1">Empreinte de cet appareil</div>
+              <div class="d-flex align-center justify-space-between ga-3 mb-2">
+                <div class="zk-eyebrow">Empreinte de cet appareil</div>
+                <v-btn size="x-small" variant="outlined" rounded="pill" :prepend-icon="mdiContentCopy" @click="copyFingerprint">Copier</v-btn>
+              </div>
               <code>{{ e2ee.fingerprint.value }}</code>
               <p class="text-caption zk-muted mt-2 mb-0">Comparez-la avec votre interlocuteur (appel, en personne) pour vérifier qu'aucune clé n'a été substituée.</p>
             </div>
@@ -1115,7 +1275,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     background: rgba(var(--v-theme-primary), 0.11);
     &--lg { width: 56px; height: 56px; border-radius: 16px; }
   }
-  &__title { font-size: 1.05rem; font-weight: 650; margin-bottom: 2px; display: flex; align-items: center; gap: 8px; }
+  &__title { font-size: 1.05rem; font-weight: 650; margin-bottom: 2px; display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
 }
 .zk-list-title {
   display: flex;
@@ -1175,6 +1335,100 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
 }
 .zk-facts + .zk-card__body { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 
+
+// ---- Onglet Profil : cartes séparées (identité, repères, informations, agenda en lecture seule)
+.zk-pf {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  &__hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: clamp(16px, 3vw, 28px);
+    padding: clamp(20px, 3vw, 32px);
+    background:
+      radial-gradient(90% 160% at 100% 0%, rgba(var(--v-theme-primary), 0.16), transparent 60%),
+      radial-gradient(60% 120% at 0% 100%, rgba(var(--v-theme-primary), 0.07), transparent 70%),
+      rgb(var(--v-theme-surface));
+    @media (max-width: 599px) { flex-direction: column; text-align: center; .zk-pf__mail, .d-flex { justify-content: center; } }
+  }
+  &__photo { position: relative; flex: none; }
+  &__avatar { box-shadow: 0 0 0 5px rgb(var(--v-theme-surface)), var(--zk-shadow-2); border-radius: 50%; }
+  &__name { font-family: var(--zk-font-display); font-size: clamp(1.4rem, 3vw, 1.75rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+  &__mail { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; color: rgba(var(--v-theme-on-surface), 0.72); min-width: 0; }
+  &__tip { margin: 10px 0 0; font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.55); }
+
+  &__facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
+  }
+  &__fact {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: 18px clamp(16px, 2.4vw, 26px);
+    strong { display: block; font-size: 1.02rem; font-weight: 650; }
+    & + & { border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+    @media (max-width: 719px) { & + & { border-left: 0; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); } }
+  }
+  &__ficon {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.1);
+  }
+  &__org {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    text-align: left;
+    &:hover { color: rgb(var(--v-theme-primary)); }
+    &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  }
+
+  &__card {
+    padding: clamp(20px, 3vw, 32px);
+    .zk-head { margin-bottom: 22px; }
+  }
+  &__save { grid-column: 1 / -1; padding-top: 0; }
+
+  &__link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px 10px 16px;
+    border-radius: 999px;
+    color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.08);
+    border: 1px solid rgba(var(--v-theme-primary), 0.28);
+    min-height: 52px;
+    code { flex: 1; min-width: 0; font-size: 0.84rem; overflow-wrap: anywhere; line-height: 1.4; background: none; color: inherit; }
+    &.is-masked code { color: rgba(var(--v-theme-on-surface), 0.62); font-family: inherit; }
+    @media (max-width: 599px) { border-radius: 18px; flex-wrap: wrap; }
+  }
+  &__hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 12px 0 0;
+    font-size: 0.84rem;
+    color: rgba(var(--v-theme-on-surface), 0.66);
+    .v-icon { margin-top: 2px; flex: none; }
+  }
+}
+
 .zk-feed {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   padding: 12px 14px; border-radius: var(--zk-radius);
@@ -1189,37 +1443,184 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   code { display: block; font-size: 0.82rem; line-height: 1.6; word-break: break-word; letter-spacing: 0.02em; }
 }
-.zk-sec { display: flex; flex-direction: column; gap: 20px; }
-
-.zk-overview {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
-  &__tile {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 16px 18px;
-    border-radius: var(--zk-radius-lg);
-    background: rgb(var(--v-theme-surface));
-    border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-    box-shadow: var(--zk-shadow-1);
-    strong { font-size: 0.98rem; font-weight: 650; }
-    &.is-ok .zk-overview__icon { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
-    &.is-warn .zk-overview__icon { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), 0.14); }
+// ---- Onglet Appareils et sécurité : mêmes cartes que le profil (repères, halo, pilules)
+.zk-sec {
+  display: flex; flex-direction: column; gap: 20px;
+  &__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); } }
+  &__fact {
+    display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px clamp(16px, 2.4vw, 26px);
+    strong { display: block; font-size: 1.02rem; font-weight: 650; }
+    & + & { border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+    @media (max-width: 719px) { & + & { border-left: 0; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); } }
   }
-  &__icon {
-    flex: none;
-    width: 42px;
-    height: 42px;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
+  &__ficon {
+    flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
+    &.is-ok { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
+    &.is-warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), 0.14); }
+  }
+  &__card {
+    background: radial-gradient(60% 40% at 100% 0%, rgba(var(--v-theme-primary), 0.08), transparent 70%), rgb(var(--v-theme-surface));
+    .zk-head__title { font-size: 1.12rem; }
+  }
+  .zk-devices {
+    border-top: 0; margin-top: 16px !important; padding: 0 clamp(20px, 3vw, 32px) clamp(20px, 3vw, 28px) !important; display: grid; gap: 10px;
+    li, li:first-child, li:last-child {
+      padding: 14px 16px !important; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: var(--zk-radius-lg);
+      background: rgb(var(--v-theme-surface)); flex-wrap: wrap;
+    }
+    li + li { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+    .is-current { box-shadow: none; border-color: rgba(var(--v-theme-success), 0.4); }
+  }
+  .zk-card__foot { background: rgba(var(--v-theme-primary), 0.04); }
+  .zk-card__note { max-width: 380px; }
+  .zk-devices li > .flex-1-1 { flex: 1 1 0 !important; min-width: 150px; }
+  @media (max-width: 599px) {
+    .zk-head:has(> .v-btn) { flex-wrap: wrap; > .flex-1-1 { flex: 1 1 0 !important; min-width: 150px; } > .v-btn { margin-left: 70px; } }
+    .zk-devices li > .v-btn { margin-left: 56px; }
+    .zk-devices__meta { flex-direction: column; span + span::before { content: none; } }
+  }
+  .zk-fp { border-radius: var(--zk-radius-lg); background: rgba(var(--v-theme-primary), 0.05); border-color: rgba(var(--v-theme-primary), 0.16); code { font-family: ui-monospace, monospace; } }
+}
+
+// ---- Onglet Agenda : cartes séparées, lignes « libellé à gauche, réglage à droite »
+$line: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+.zk-ag {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  &__none {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    margin: 0 clamp(20px, 3vw, 32px) clamp(20px, 3vw, 28px); padding: 22px 16px;
+    border: 1px dashed rgba(var(--v-theme-on-surface), 0.18); border-radius: var(--zk-radius);
+    font-size: 0.875rem; color: rgba(var(--v-theme-on-surface), 0.6);
+  }
+  // Repères en tête d'onglet (comme sur le profil)
+  &__facts {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
+  }
+  &__fact {
+    display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px clamp(16px, 2.4vw, 26px);
+    strong { font-size: 1.02rem; font-weight: 650; }
+    & + & { border-left: $line; }
+    @media (max-width: 719px) { & + & { border-left: 0; border-top: $line; } }
+  }
+  &__ficon {
+    flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
+  }
+  // Têtes de carte : léger halo de la couleur principale, comme la carte d'identité du profil
+  > .zk-card > .zk-card__head {
+    background: radial-gradient(70% 160% at 100% 0%, rgba(var(--v-theme-primary), 0.09), transparent 65%);
+    .zk-head__title { font-size: 1.12rem; }
+  }
+  .v-btn { letter-spacing: 0; }
+}
+.zk-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: clamp(20px, 3vw, 28px) clamp(20px, 3vw, 32px) 20px;
+  > div { flex: 1 1 200px; min-width: 0; }
+  > .v-btn { margin-left: auto; }
+  @media (max-width: 599px) { &:has(> .v-btn) { flex-wrap: wrap; > .v-btn { margin-left: 54px; } } }
+}
+.zk-set {
+  display: grid;
+  padding: 0 clamp(20px, 3vw, 32px) 8px;
+  &__group {
+    display: flex; align-items: center; gap: 12px;
+    padding: 22px 0 8px;
+    font-size: 0.72rem;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: rgb(var(--v-theme-primary));
-    background: rgba(var(--v-theme-primary), 0.1);
+    &::after { content: ''; flex: 1; height: 1px; background: rgba(var(--v-theme-primary), 0.18); }
+    &:first-child { padding-top: 6px; }
+  }
+  &__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 400px);
+    align-items: center;
+    gap: 8px 32px;
+    padding: 16px 0;
+    border-top: $line;
+    @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    &--switch { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    &--day {
+      padding: 10px 12px; margin: 0 -12px; border-top: 0; border-radius: var(--zk-radius);
+      transition: background-color 140ms var(--zk-ease);
+      &:hover { background: rgba(var(--v-theme-on-surface), 0.03); }
+      &.is-today { background: rgba(var(--v-theme-primary), 0.07); .zk-day__name { color: rgb(var(--v-theme-primary)); } }
+    }
+  }
+  &__group + &__row, &__row:first-child { border-top: 0; }
+  &__label { font-size: 0.92rem; font-weight: 600; line-height: 1.35; }
+  &__hint { font-size: 0.82rem; line-height: 1.4; color: rgba(var(--v-theme-on-surface), 0.62); margin-top: 2px; }
+  &__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  &__inline { display: flex; gap: 10px; align-items: center; > :first-child { flex: 1 1 auto; min-width: 0; } > .v-btn { flex: none; } }
+  &__alert { margin: 4px 0 16px; }
+}
+.zk-day { display: flex; align-items: baseline; gap: 10px; &__name { font-weight: 600; font-size: 0.92rem; min-width: 96px; } .zk-set__hint { margin: 0; } }
+
+.zk-status-form {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(190px, 1.2fr) minmax(190px, 1.2fr);
+  gap: 12px;
+  margin: 0 clamp(20px, 3vw, 32px) 18px;
+  padding: 16px;
+  border-radius: var(--zk-radius-lg);
+  background: rgba(var(--v-theme-primary), 0.05);
+  border: 1px solid rgba(var(--v-theme-primary), 0.14);
+  align-items: center;
+  &__msg { grid-column: 1 / 3; }
+  .v-btn { justify-self: start; }
+  @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); &__msg { grid-column: auto; } }
+}
+.zk-blocks {
+  list-style: none;
+  margin: 0;
+  padding: 0 clamp(20px, 3vw, 32px) 12px;
+  &__item {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 8px 10px 14px; margin-bottom: 8px; min-width: 0;
+    border: $line; border-radius: var(--zk-radius); background: rgb(var(--v-theme-surface));
+  }
+  &__when { font-size: 0.875rem; }
+  &__msg { font-size: 0.875rem; min-width: 0; max-width: 100%; }
+}
+
+.zk-usage {
+  &__head { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; .zk-head__title { margin: 0; font-size: 1.12rem; } }
+  &__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  &__item { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--zk-radius); background: rgba(var(--v-theme-on-surface), 0.03); border: $line; }
+  &__num strong { font-size: 1.25rem; font-family: var(--zk-font-display); }
+}
+
+.zk-group {
+  margin: 0 clamp(20px, 3vw, 32px) 12px;
+  padding: 16px;
+  border: $line;
+  border-radius: var(--zk-radius-lg);
+  transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease);
+  &:hover { border-color: rgba(var(--v-theme-primary), 0.3); box-shadow: var(--zk-shadow-1); }
+  &:last-child { margin-bottom: clamp(20px, 3vw, 28px); }
+  &__top { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; > .zk-group__info { flex: 1 1 200px; min-width: 0; } }
+  &__badge {
+    flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+    font-family: var(--zk-font-display); font-weight: 650; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.11);
+  }
+  &__actions { display: flex; flex-wrap: wrap; gap: 2px; margin-right: -8px; @media (max-width: 719px) { flex-basis: 100%; margin: 0 0 0 54px; } }
+  &__meetings {
+    list-style: none; margin: 14px 0 0 54px; padding: 4px 14px; border-radius: var(--zk-radius);
+    background: rgba(var(--v-theme-on-surface), 0.035);
+    @media (max-width: 719px) { margin-left: 0; }
+    li { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 0; & + li { border-top: $line; } &.is-cancelled { text-decoration: line-through; opacity: 0.6; } }
+    .zk-tabular { min-width: 150px; }
   }
 }
+
 
 .zk-pwd {
   display: grid;
