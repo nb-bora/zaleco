@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiCalendarClock, mdiRepeat, mdiDoorOpen, mdiAlertOutline } from '@mdi/js'
+import { mdiMagnify, mdiCalendarClock, mdiRepeat, mdiDoorOpen, mdiAlertOutline, mdiClose, mdiBellOutline, mdiCheck } from '@mdi/js'
 import { MAX_RESOURCES_PER_MEETING } from '../../shared/utils/bookings'
 import { BUFFER_LABEL, applyBuffer, type BufferMode } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf, zonedParts, zonedToDate } from '../../shared/utils/timezone'
@@ -141,6 +141,9 @@ const filteredRooms = computed(() => {
   return [...list].sort((a, b) => rank(a.id) - rank(b.id))
 })
 const participants = computed(() => invitees.value.length + 1)
+const chosen = computed(() => invitees.value.map(id => members.value.find(m => m.id === id)).filter((m): m is OrgMember => !!m))
+const durLabel = (d: number) => (d < 60 ? `${d} min` : d % 60 === 0 ? `${d / 60} h` : `${Math.floor(d / 60)} h ${String(d % 60).padStart(2, '0')}`)
+const titleError = computed(() => (fieldError.value && !title.value.trim() ? fieldError.value : undefined))
 const tooSmall = computed(() => rooms.value.filter(r => resourceIds.value.includes(r.id) && r.capacity < participants.value))
 const existingBooking = (id: string) => props.meeting?.bookings?.find(b => b.resourceId === id)
 const bookingBadge = (b?: BookingItem) => (b?.status === 'pending' ? 'En attente' : b?.status === 'declined' ? 'Refusée' : b ? 'Réservée' : '')
@@ -313,10 +316,15 @@ async function submit() {
 </script>
 
 <template>
-  <v-dialog v-model="open" max-width="560" scrollable>
-    <v-card :title="editing ? (inSeries ? 'Modifier la réunion récurrente' : 'Modifier la réunion') : 'Planifier une réunion'" :prepend-icon="inSeries ? mdiRepeat : mdiCalendarClock">
-      <v-card-text class="px-6">
-        <v-alert v-if="error" type="error" density="compact" class="mb-4" role="alert">{{ error }}</v-alert>
+  <v-dialog v-model="open" max-width="600" scrollable :persistent="busy" content-class="zk-sched-layer">
+    <v-card class="zk-sched" rounded="xl" role="dialog" aria-labelledby="zk-sched-title">
+      <header class="zk-sched__head">
+        <span class="zk-sched__ico" aria-hidden="true"><v-icon :icon="inSeries ? mdiRepeat : mdiCalendarClock" size="22" /></span>
+        <h2 id="zk-sched-title" class="zk-sched__ttl">{{ editing ? (inSeries ? 'Modifier la réunion récurrente' : 'Modifier la réunion') : 'Planifier une réunion' }}</h2>
+        <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Fermer" :disabled="busy" @click="open = false" />
+      </header>
+      <v-card-text class="zk-sched__body">
+        <v-alert v-if="error" type="error" density="compact" variant="tonal" class="mb-4" role="alert">{{ error }}</v-alert>
         <form id="zk-schedule" @submit.prevent="submit">
           <div v-if="inSeries" class="zk-sched__scope">
             <v-btn-toggle v-model="scope" mandatory divided variant="outlined" density="comfortable" color="primary" aria-label="Portée de la modification">
@@ -329,18 +337,30 @@ async function submit() {
                 : 'Seule cette date change. Elle reste liée à la série, sauf si vous la déplacez.' }}
             </p>
           </div>
-          <v-text-field v-model="title" label="Titre" maxlength="80" variant="outlined" density="comfortable" autofocus :error-messages="fieldError && !title.trim() ? fieldError : undefined" />
+          <label class="zk-sched__lbl" for="zk-s-title">Titre <span aria-hidden="true">*</span></label>
+          <v-text-field id="zk-s-title" v-model="title" placeholder="Ex. : Réunion équipe projet" maxlength="80" counter persistent-counter :hide-details="false" variant="outlined" density="comfortable" autofocus required :error-messages="titleError" />
           <div class="zk-sched__when" :class="{ 'zk-sched__when--two': seriesScope }">
-            <v-text-field v-if="!seriesScope" v-model="date" type="date" label="Date" :min="minDate" variant="outlined" density="comfortable" :error="inPast" />
-            <v-text-field v-model="time" type="time" label="Heure" variant="outlined" density="comfortable" :error="inPast" :hint="`Heure de ${cityOf(tz)}`" persistent-hint />
-            <v-select v-model="duration" :items="DURATIONS.map(d => ({ title: d >= 60 ? `${d / 60 >= 1 && d % 60 === 0 ? d / 60 + ' h' : Math.floor(d / 60) + ' h ' + d % 60}` : `${d} min`, value: d }))" label="Durée" variant="outlined" density="comfortable" />
+            <div v-if="!seriesScope">
+              <label class="zk-sched__lbl" for="zk-s-date">Date <span aria-hidden="true">*</span></label>
+              <v-text-field id="zk-s-date" v-model="date" type="date" :min="minDate" variant="outlined" density="comfortable" hide-details :error="inPast" required />
+            </div>
+            <div>
+              <label class="zk-sched__lbl" for="zk-s-time">Heure de début <span aria-hidden="true">*</span></label>
+              <v-text-field id="zk-s-time" v-model="time" type="time" variant="outlined" density="comfortable" hide-details :error="inPast" required />
+            </div>
+            <div>
+              <label class="zk-sched__lbl" for="zk-s-dur">Durée <span aria-hidden="true">*</span></label>
+              <v-select id="zk-s-dur" v-model="duration" :items="DURATIONS.map(d => ({ title: durLabel(d), value: d }))" variant="outlined" density="comfortable" hide-details />
+            </div>
           </div>
-          <p v-if="inPast" class="zk-sched__warn">Cette date est déjà passée.</p>
+          <p class="zk-sched__tz">Heure de {{ cityOf(tz) }}</p>
+          <p v-if="inPast" class="zk-sched__warn" role="alert">Cette date est déjà passée.</p>
           <div v-if="marginApplied && margin !== 'none' && duration >= 30" class="zk-sched__margin" data-test="margin">
             <v-switch v-model="useMargin" color="primary" density="compact" hide-details :label="`${BUFFER_LABEL[margin]}`" />
             <small v-if="marginHint">{{ marginHint }}</small>
           </div>
-          <v-textarea v-model="description" label="Description (facultatif)" maxlength="2000" rows="2" auto-grow variant="outlined" density="comfortable" />
+          <label class="zk-sched__lbl" for="zk-s-desc">Description (facultatif)</label>
+          <v-textarea id="zk-s-desc" v-model="description" placeholder="Ajoutez une description ou des notes…" maxlength="2000" counter persistent-counter :hide-details="false" rows="3" auto-grow variant="outlined" density="comfortable" />
 
           <template v-if="!editing">
             <v-switch v-model="repeat" color="primary" density="comfortable" hide-details inset label="Répéter cette réunion" class="zk-sched__switch" />
@@ -367,15 +387,21 @@ async function submit() {
 
           <v-select v-if="groupChoices.length" v-model="groupId" :items="groupChoices" item-title="name" item-value="id" label="Agenda de groupe" clearable density="compact" variant="outlined" hide-details class="mb-3" data-test="group-select" />
           <h3 class="zk-sched__h">Invités <small>({{ invitees.length }})</small></h3>
-          <p class="zk-sched__hint">Chaque invité reçoit un e-mail avec l'invitation à ajouter à son agenda, puis un rappel 15 minutes avant.</p>
-          <v-text-field v-model="search" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher un membre" variant="outlined" density="compact" hide-details class="mb-2" />
-          <ul class="zk-sched__list">
-            <li v-for="m in filtered" :key="m.id">
-              <v-checkbox-btn :model-value="invitees.includes(m.id)" :aria-label="`Inviter ${m.displayName}`" @update:model-value="toggle(m.id)" />
+          <p class="zk-sched__hint"><v-icon :icon="mdiBellOutline" size="14" class="mr-1" />Chaque invité reçoit un e-mail avec l'invitation à ajouter à son agenda, puis un rappel 15 minutes avant.</p>
+          <div v-if="chosen.length" class="zk-sched__chips" aria-label="Invités sélectionnés">
+            <span v-for="m in chosen" :key="m.id" class="zk-sched__chip">
+              <UserAvatar :id="m.id" :name="m.displayName" :size="20" />{{ m.displayName }}
+              <button type="button" :aria-label="`Retirer ${m.displayName}`" @click="toggle(m.id)"><v-icon :icon="mdiClose" size="14" /></button>
+            </span>
+          </div>
+          <v-text-field v-model="search" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher un membre" aria-label="Rechercher un membre" variant="outlined" density="compact" hide-details clearable class="mb-2" />
+          <ul class="zk-sched__list" role="listbox" aria-multiselectable="true" aria-label="Membres de l'organisation">
+            <li v-for="m in filtered" :key="m.id" role="option" :aria-selected="invitees.includes(m.id)" :class="{ on: invitees.includes(m.id) }" @click="toggle(m.id)">
+              <v-checkbox-btn :model-value="invitees.includes(m.id)" :aria-label="`Inviter ${m.displayName}`" density="compact" @click.stop @update:model-value="toggle(m.id)" />
               <UserAvatar :id="m.id" :name="m.displayName" :size="28" />
-              <span class="flex-1-1 text-truncate">{{ m.displayName }}</span>
+              <span class="zk-sched__name"><span class="text-truncate">{{ m.displayName }}</span><small class="text-truncate">{{ m.email }}</small></span>
             </li>
-            <li v-if="!filtered.length" class="zk-sched__none">Aucun membre à inviter.</li>
+            <li v-if="!filtered.length" class="zk-sched__none">{{ search.trim() ? `Aucun membre ne correspond à « ${search.trim()} ».` : 'Aucun autre membre dans cette organisation.' }}</li>
           </ul>
           <template v-if="availChecked && !seriesScope && invitees.length">
             <p v-if="hiddenAgendas.length" class="zk-sched__avail" data-test="hidden-agendas">{{ hiddenAgendas.length }} invité(s) ne partage(nt) pas leur agenda : leur disponibilité est inconnue.</p>
@@ -395,8 +421,8 @@ async function submit() {
             </p>
             <v-text-field v-if="rooms.length > 6" v-model="roomSearch" :prepend-inner-icon="mdiMagnify" placeholder="Rechercher une salle" variant="outlined" density="compact" hide-details class="mb-2" />
             <ul class="zk-sched__list" data-test="room-list">
-              <li v-for="r in filteredRooms" :key="r.id">
-                <v-checkbox-btn :model-value="resourceIds.includes(r.id)" :aria-label="`Réserver ${r.autoName}`" @update:model-value="toggleRoom(r.id)" />
+              <li v-for="r in filteredRooms" :key="r.id" :class="{ on: resourceIds.includes(r.id) }" @click="toggleRoom(r.id)">
+                <v-checkbox-btn :model-value="resourceIds.includes(r.id)" :aria-label="`Réserver ${r.autoName}`" density="compact" @click.stop @update:model-value="toggleRoom(r.id)" />
                 <span class="flex-1-1 text-truncate">{{ r.autoName }}</span>
                 <v-chip v-if="existingBooking(r.id)" size="x-small" :color="existingBooking(r.id)!.status === 'declined' ? 'error' : existingBooking(r.id)!.status === 'pending' ? 'warning' : 'success'" variant="tonal">{{ bookingBadge(existingBooking(r.id)) }}</v-chip>
                 <v-chip v-else-if="!seriesScope && roomBusy.includes(r.id)" size="x-small" color="error" variant="tonal">Occupée</v-chip>
@@ -410,22 +436,29 @@ async function submit() {
           </template>
         </form>
       </v-card-text>
-      <v-card-actions class="px-6 pb-4">
-        <v-spacer />
-        <v-btn variant="text" @click="open = false">Annuler</v-btn>
-        <v-btn type="submit" form="zk-schedule" color="primary" variant="flat" :loading="busy">{{ editing ? 'Enregistrer' : repeat ? 'Planifier la série' : 'Planifier' }}</v-btn>
-      </v-card-actions>
+      <footer class="zk-sched__foot">
+        <v-btn variant="text" :disabled="busy" @click="open = false">Annuler</v-btn>
+        <v-btn type="submit" form="zk-schedule" color="primary" variant="flat" size="large" :loading="busy" :prepend-icon="editing ? mdiCheck : mdiCalendarClock">{{ editing ? 'Enregistrer' : repeat ? 'Planifier la série' : 'Planifier la réunion' }}</v-btn>
+      </footer>
     </v-card>
   </v-dialog>
 </template>
 
 <style scoped lang="scss">
 .zk-sched {
+  display: flex; flex-direction: column; max-height: calc(100dvh - 48px);
+  &__head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 16px 14px 24px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+  &__ico { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
+  &__ttl { flex: 1 1 auto; min-width: 0; font-size: 1.1rem; }
+  &__body { flex: 1 1 auto; padding: 20px 24px 8px; overflow-y: auto; }
+  &__foot { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); background: rgb(var(--v-theme-surface)); }
+  &__lbl { display: block; margin: 0 0 6px; font-size: 0.84rem; font-weight: 600; span { color: rgb(var(--v-theme-error)); } }
+  &__tz { margin: 6px 0 14px; font-size: 0.76rem; color: rgba(var(--v-theme-on-surface), 0.55); }
   &__scope { margin-bottom: 14px; }
-  &__when { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; @media (max-width: 520px) { grid-template-columns: 1fr 1fr; } &--two { grid-template-columns: 1fr 1fr; } }
-  &__warn { color: rgb(var(--v-theme-error)); font-size: 0.8rem; margin: -10px 0 10px; }
+  &__when { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; @media (max-width: 599px) { grid-template-columns: 1fr 1fr; > :first-child:nth-child(3) { grid-column: 1 / -1; } } &--two { grid-template-columns: 1fr 1fr; } }
+  &__warn { color: rgb(var(--v-theme-error)); font-size: 0.8rem; margin: -6px 0 10px; }
   &__switch { margin: 4px 0 6px; }
-  &__rule { border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 12px; padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; }
+  &__rule { border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 12px; padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; background: rgba(var(--v-theme-on-surface), 0.02); }
   &__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   &__every { font-size: 0.9rem; }
   &__num { max-width: 88px; }
@@ -433,14 +466,25 @@ async function submit() {
   &__until { max-width: 200px; }
   &__days { display: flex; gap: 6px; flex-wrap: wrap; }
   &__preview { font-size: 0.85rem; margin: 0; opacity: 0.8; }
-  &__h { font-size: 0.95rem; font-weight: 600; margin: 4px 0 2px; small { font-weight: 400; opacity: 0.6; } }
-  &__hint { font-size: 0.8rem; opacity: 0.65; margin: 0 0 10px; }
-  &__list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; li { display: flex; align-items: center; gap: 8px; padding: 2px 0; } }
-  &__list li span.flex-1-1 { text-align: left; }
-  &__none { opacity: 0.6; font-size: 0.85rem; padding: 8px 4px; }
+  &__h { font-size: 0.95rem; font-weight: 650; margin: 10px 0 2px; small { font-weight: 400; opacity: 0.6; } }
+  &__hint { display: flex; align-items: flex-start; font-size: 0.8rem; color: rgba(var(--v-theme-on-surface), 0.62); margin: 0 0 10px; .v-icon { margin-top: 2px; flex: none; } }
+  &__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  &__chip {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 4px; border-radius: 999px; font-size: 0.82rem; background: rgba(var(--v-theme-primary), 0.1);
+    button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.12); } }
+  }
+  &__list {
+    list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 12px;
+    li { display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border-radius: 8px; cursor: pointer; transition: background-color 120ms var(--zk-ease); &:hover { background: rgba(var(--v-theme-on-surface), 0.04); } &.on { background: rgba(var(--v-theme-primary), 0.07); } }
+  }
+  &__list :deep(.v-selection-control) { flex: none; width: auto; min-height: 0; }
+  &__list :deep(.v-selection-control__wrapper) { width: auto; }
+  &__name { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; text-align: left; line-height: 1.25; small { font-size: 0.74rem; color: rgba(var(--v-theme-on-surface), 0.55); } }
+  &__none { cursor: default !important; opacity: 0.65; font-size: 0.85rem; padding: 12px 8px !important; }
   &__avail { font-size: 0.85rem; margin: 10px 0 2px; }
   &__margin { margin: -6px 0 10px; small { opacity: 0.7; margin-left: 46px; } }
   &__warn--inline { margin: 6px 0 0; }
   &__busy { font-size: 0.82rem; margin: 0 0 4px; padding-left: 18px; opacity: 0.85; }
+  @media (max-width: 599px) { &__head { padding-left: 16px; } &__body { padding: 16px 16px 8px; } &__foot { padding: 12px 16px; } }
 }
 </style>
