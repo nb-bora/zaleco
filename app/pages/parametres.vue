@@ -3,7 +3,7 @@ import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
   mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
-  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock, mdiMapMarkerOutline,
+  mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock, mdiMapMarkerOutline, mdiCogOutline,
 } from '@mdi/js'
 import { AUTO_ADD_LABEL, BUFFER_LABEL, DURATION_CHOICES, SHARE_LABEL, type AgendaShare, type AutoAdd, type BufferMode, type StatusKind, type WlBanner, type WorkKind, STATUS_LABEL, WL_BANNER_LABEL, WORK_KIND_LABEL } from '../../shared/utils/calendar-settings'
 import { DEFAULT_TIMEZONE, cityOf } from '../../shared/utils/timezone'
@@ -505,11 +505,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
 
 <template>
   <div class="zk-settings">
-    <header class="zk-settings__header">
-      <div class="zk-eyebrow mb-2">Compte</div>
-      <h1 class="text-h4">Paramètres</h1>
-      <p class="zk-muted mt-2 mb-0">Gérez votre profil, la sécurité de vos appareils et votre organisation.</p>
-    </header>
+    <PageHeader :icon="mdiCogOutline" title="Paramètres" subtitle="Gérez votre profil, la sécurité de vos appareils et votre organisation." class="zk-settings__header" />
 
     <div class="zk-settings__layout">
       <nav class="zk-settings__nav" aria-label="Sections des paramètres">
@@ -741,7 +737,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
           </div>
           <p class="text-body-2 zk-muted mb-3">
             {{ feedActive ? 'Un lien d\'abonnement est actif.' : 'Aucun lien d\'abonnement.' }}
-            Dans Google Agenda : « Autres agendas » › « À partir de l\'URL ».
+            Dans Google Agenda : « Autres agendas » › « À partir de l'URL ».
           </p>
           <div class="d-flex flex-wrap ga-2">
             <v-btn variant="tonal" color="primary" :loading="feedBusy" :prepend-icon="mdiLinkVariantPlus" @click="createFeed">{{ feedActive ? 'Renouveler le lien' : 'Créer le lien' }}</v-btn>
@@ -990,7 +986,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
   margin: 0 auto;
   padding: clamp(20px, 4vw, 40px) clamp(16px, 4vw, 40px) 96px;
 
-  &__header { margin-bottom: 32px; }
+  &__header { margin-bottom: 28px; }
   &__layout {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
@@ -1056,6 +1052,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     max-width: 520px;
     &--2col {
       max-width: none;
+      align-items: start; // un champ ne s'étire pas à la hauteur de son voisin (aide sous le fuseau horaire)
       grid-template-columns: repeat(2, minmax(0, 1fr));
       column-gap: 20px;
       @media (max-width: 719px) { grid-template-columns: minmax(0, 1fr); }
