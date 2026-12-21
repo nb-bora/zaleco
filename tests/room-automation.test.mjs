@@ -82,7 +82,7 @@ describe('remplacement automatique d\'une salle refusée', () => {
 })
 
 describe('libération des salles inutilisées', () => {
-  let w, B, C, D, rooms
+  let w, B, C, D, rooms, firstId
   before(async () => {
     w = await world('rel', 3); [B, C, D] = w.users
     const b = await w.building('RL')
@@ -95,6 +95,7 @@ describe('libération des salles inutilisées', () => {
 
   test('désactivée par défaut : rien n\'est libéré, même si tout le monde a décliné', async () => {
     const m = await w.meet(B, { scheduledAt: at('04-01', 9), resourceIds: [rooms.plain.id], inviteeIds: [C.id] })
+    firstId = m.body.id
     await decline(C, m.body.id)
     const r = await cron()
     assert.equal(r.status, 200)
@@ -121,12 +122,15 @@ describe('libération des salles inutilisées', () => {
     await decline(C, ids.mixed) // D n'a pas répondu
     const before = (await statusOf(B, ids.big)).status
     assert.equal(before, 'accepted')
+    // Le serveur lance aussi cette tâche chaque minute (plugin reminders) : s'il passe juste avant, ce cron-ci ne libère plus rien.
+    // On vérifie donc l'état des réservations, pas le compteur de cet appel.
     const r = await cron()
-    assert.ok(r.body.released >= 1)
+    assert.equal(r.status, 200)
     // la première réunion (04-01, ordinaire) a été libérée maintenant que l'option est active
-    const first = (await C.get(`/api/orgs/${w.org}/meetings?from=${encodeURIComponent(at('04-01', 0))}&to=${encodeURIComponent(at('04-02', 0))}`)).body.find(m => m.title === `Réu rel ${run}`)
-    assert.equal(first.bookings[0].status, 'declined'); assert.equal(first.bookings[0].autoAction, 'released')
-    assert.match(first.bookings[0].reason, /Libérée automatiquement/)
+    // Recherche par identifiant : une seconde réunion au même titre et au même créneau a été refusée pour conflit.
+    const first = await statusOf(C, firstId)
+    assert.equal(first.status, 'declined'); assert.equal(first.autoAction, 'released')
+    assert.match(first.reason, /Libérée automatiquement/)
     for (const [k, why] of [['big', '20 places ou plus'], ['exempt', 'salle exemptée'], ['solo', 'aucun invité'], ['longm', 'plus de 4 h'], ['mixed', 'un invité n\'a pas répondu']]) {
       assert.equal((await statusOf(B, ids[k])).status, 'accepted', `non libérée : ${why}`)
     }
