@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import {
-  mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
+  mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
   mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff, mdiStar, mdiStarOutline, mdiStarOff,
   mdiInformationOutline, mdiContentCopy, mdiEmoticonHappyOutline,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
+import { lastSeenLabel, receiptState, type PeerReceipt } from '../../../shared/utils/receipts'
 
 interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, deleted?: boolean, attachment: 'image' | 'audio' | 'file' | null }
 interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
 interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean, forwarded?: boolean, starred?: boolean }
 interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
-interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number, pins?: ReplyPreview[] }
+interface Page { receipts?: PeerReceipt[], presence?: { id: string, online: boolean, lastSeenAt: string | null }[], messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number, pins?: ReplyPreview[] }
 
 const route = useRoute()
 const session = useSession()
@@ -81,6 +82,15 @@ function merge(incoming: Msg[]) {
   return fresh.filter(m => m.senderId !== me.value).length
 }
 
+// ---------------------------------------------------------------- remis / lu / en ligne
+const receipts = ref<PeerReceipt[]>([])
+const presence = ref<{ id: string, online: boolean, lastSeenAt: string | null }[]>([])
+function applyReceipts(page: Page) {
+  if (page.receipts) receipts.value = page.receipts
+  if (page.presence) presence.value = page.presence
+}
+const tickOf = (m: Msg) => receiptState(m.seq, receipts.value)
+
 // ---------------------------------------------------------------- chargement
 async function loadInitial() {
   state.value = 'loading'
@@ -88,6 +98,7 @@ async function loadInitial() {
     const page = await api<Page>(`${base}/messages?limit=50`)
     messages.value = await openMsgs(page.messages)
     pins.value = page.pins ?? []
+    applyReceipts(page)
     rev = page.rev
     hasMore.value = page.hasMore
     const firstUnread = page.messages.find(m => m.seq > page.lastReadSeq && m.senderId !== me.value)
@@ -138,6 +149,7 @@ async function sync() {
       const added = merge(await openMsgs(page.messages))
       applyChanged(page.changed)
       if (page.pins) pins.value = page.pins
+      applyReceipts(page)
       rev = Math.max(rev, page.rev)
       more = page.hasMore
       if (added || page.messages.length) {
@@ -469,6 +481,11 @@ async function copyMessage(m: Msg) {
   }
 }
 const info = reactive<{ open: boolean, msg: Msg | null }>({ open: false, msg: null })
+const infoPeers = computed(() => {
+  const m = info.msg
+  if (!m) return []
+  return receipts.value.map(p => ({ id: p.id, name: p.name, state: receiptState(m.seq, [p]), readHidden: p.readSeq === null }))
+})
 const fullDate = (iso: string) => new Date(iso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 // ---------------------------------------------------------------- aperçu des pièces jointes
@@ -549,10 +566,24 @@ const rows = computed<(Row | MsgRow)[]>(() => {
 })
 
 const isGroup = computed(() => conv.value?.kind === 'group')
+const onlineCount = computed(() => presence.value.filter(p => p.online).length)
+/** Présence de l'interlocuteur (discussion directe) : « en ligne », sinon « vu aujourd'hui à 14:32 » s'il l'autorise. */
+const peerStatus = computed(() => {
+  const peer = conv.value ? convs.peerOf(conv.value) : null
+  if (!peer) return null
+  const p = presence.value.find(x => x.id === peer.id)
+  const online = p ? p.online : !!peer.online
+  if (online) return { online: true, text: 'en ligne' }
+  const seen = lastSeenLabel(p ? p.lastSeenAt : peer.lastSeenAt)
+  return seen ? { online: false, text: seen } : null
+})
 const subtitle = computed(() => {
   if (!conv.value) return ''
-  if (conv.value.kind === 'group') return conv.value.members.map(m => (m.id === me.value ? 'vous' : m.displayName.split(/\s+/)[0])).join(', ')
-  return 'Message privé'
+  if (conv.value.kind === 'group') {
+    const names = conv.value.members.map(m => (m.id === me.value ? 'vous' : m.displayName.split(/\s+/)[0])).join(', ')
+    return onlineCount.value ? `${onlineCount.value} en ligne · ${names}` : names
+  }
+  return peerStatus.value?.text ?? 'Message privé'
 })
 
 onMounted(loadInitial)
@@ -566,11 +597,14 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     <header class="zk-thread__head">
       <v-btn v-if="mobile" :icon="mdiArrowLeft" variant="text" :active="false" to="/discussions" aria-label="Retour aux discussions" class="ml-n2" />
       <template v-if="conv">
-        <UserAvatar v-if="conv.kind === 'direct'" :id="convs.peerOf(conv)?.id" :name="title" :size="40" />
+        <span v-if="conv.kind === 'direct'" class="zk-pres">
+          <UserAvatar :id="convs.peerOf(conv)?.id" :name="title" :size="40" />
+          <i v-if="peerStatus?.online" class="zk-pres__dot" aria-hidden="true" />
+        </span>
         <v-avatar v-else size="40" color="secondary" variant="tonal"><v-icon :icon="mdiAccountGroup" /></v-avatar>
         <div class="zk-thread__title">
           <div class="zk-thread__name">{{ title }}</div>
-          <div class="zk-thread__sub">{{ subtitle }}</div>
+          <div class="zk-thread__sub" :class="{ 'is-online': peerStatus?.online }" aria-live="polite">{{ subtitle }}</div>
         </div>
       </template>
       <v-skeleton-loader v-else type="list-item-avatar" class="flex-1-1 bg-transparent" />
@@ -674,7 +708,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
                   <v-icon v-if="isPinned(r.m)" :icon="mdiPin" size="12" class="zk-msg__pin" aria-label="Épinglé" />
                   <span v-if="r.m.editedAt && !r.m.deletedAt" class="zk-msg__edited" title="Ce message a été modifié">modifié</span>
                   <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
-                  <v-icon v-if="r.mine" :icon="mdiCheck" size="13" aria-label="Envoyé" />
+                  <ReceiptTicks v-if="r.mine && !r.m.deletedAt" :state="tickOf(r.m)" />
                 </span>
                 <div v-if="r.m.reactions?.length && !r.m.deletedAt" class="zk-reacts" role="group" aria-label="Réactions">
                   <button
@@ -768,6 +802,18 @@ onBeforeUnmount(() => clearTimeout(readTimer))
             <div v-if="info.msg.editedAt"><dt>Modifié le</dt><dd>{{ fullDate(info.msg.editedAt) }}</dd></div>
             <div v-if="info.msg.forwarded"><dt>Origine</dt><dd>Message transféré</dd></div>
           </dl>
+          <template v-if="info.msg.senderId === me">
+            <div class="zk-info__title">Accusés de réception</div>
+            <ul class="zk-info__reacts" data-test="receipt-list">
+              <li v-for="p in infoPeers" :key="p.id">
+                <ReceiptTicks :state="p.state" :size="18" />
+                <span class="flex-1-1">{{ p.name }}</span>
+                <span class="zk-muted text-body-2">{{ { sent: 'Pas encore reçu', delivered: 'Reçu', read: 'Lu' }[p.state] }}</span>
+              </li>
+            </ul>
+            <p v-if="!infoPeers.length" class="zk-muted text-body-2 mb-0">Aucun autre participant.</p>
+            <p v-else-if="infoPeers.some(p => p.readHidden)" class="zk-muted text-caption mt-2 mb-0">La lecture n'est affichée que si vous et la personne partagez vos confirmations de lecture.</p>
+          </template>
           <template v-if="info.msg.reactions?.length">
             <div class="zk-info__title">Réactions</div>
             <ul class="zk-info__reacts">
@@ -1056,7 +1102,9 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   }
   &__sep { height: 1px; margin: 6px 8px; background: rgba(var(--v-border-color), var(--v-border-opacity)); }
 }
+.zk-thread__sub.is-online { color: rgb(var(--v-theme-primary)); font-weight: 600; }
 .zk-info {
+  --zk-tick-read: #1d9bf0; // bleu plus soutenu sur fond clair (dans la bulle verte : bleu clair par défaut)
   &__list { display: grid; gap: 14px; margin: 0; > div { display: grid; gap: 2px; } dt { font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.6); } dd { margin: 0; font-weight: 500; } }
   &__title { margin: 20px 0 8px; font-size: 0.78rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(var(--v-theme-on-surface), 0.6); }
   &__reacts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; li { display: flex; align-items: center; gap: 12px; } }

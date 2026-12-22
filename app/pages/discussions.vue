@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup, mdiLockOutline, mdiMagnifyRemoveOutline, mdiClose, mdiStarOutline } from '@mdi/js'
 import { foldText } from '../../shared/utils/search'
+import { thresholdState } from '../../shared/utils/receipts'
 import { useDisplay } from 'vuetify'
 import type { ConversationSummary } from '~/composables/useConversations'
 
@@ -38,6 +39,13 @@ const filtered = computed(() => {
     return foldText(`${convs.titleOf(c)} ${c.members.map(m => m.displayName).join(' ')} ${last}`).includes(q)
   })
 })
+
+/** Coches du dernier message quand c'est moi qui l'ai écrit (remis / lu par tous les autres). */
+function myLastState(c: ConversationSummary) {
+  const l = c.last
+  if (!l || l.deleted || l.senderId !== session.user.value?.id) return null
+  return thresholdState(l.seq ?? c.lastSeq, c.peersDelivered ?? 0, c.peersRead ?? null)
+}
 
 function preview(c: ConversationSummary) {
   if (!c.last) return "Aucun message pour l'instant"
@@ -116,7 +124,10 @@ watch(() => route.query.nouveau, (v) => {
             class="zk-conv" :class="{ 'is-active': c.id === activeId, 'is-unread': convs.unread(c) > 0 }"
             :aria-current="c.id === activeId ? 'page' : undefined"
           >
-            <UserAvatar v-if="c.kind === 'direct'" :id="convs.peerOf(c)?.id" :name="convs.titleOf(c)" :size="46" />
+            <span v-if="c.kind === 'direct'" class="zk-pres">
+              <UserAvatar :id="convs.peerOf(c)?.id" :name="convs.titleOf(c)" :size="46" />
+              <i v-if="convs.peerOf(c)?.online" class="zk-pres__dot" role="img" aria-label="En ligne" />
+            </span>
             <v-avatar v-else size="46" color="secondary" variant="tonal" class="zk-conv__group"><v-icon :icon="mdiAccountGroup" /></v-avatar>
             <div class="zk-conv__body">
               <div class="zk-conv__row">
@@ -124,7 +135,10 @@ watch(() => route.query.nouveau, (v) => {
                 <span class="zk-conv__time zk-tabular">{{ formatListDate(c.last?.at ?? c.updatedAt) }}</span>
               </div>
               <div class="zk-conv__row">
-                <span class="zk-conv__preview"><v-icon v-if="c.last?.encrypted" :icon="mdiLockOutline" size="12" class="mr-1" />{{ preview(c) }}</span>
+                <span class="zk-conv__preview">
+                  <ReceiptTicks v-if="myLastState(c)" :state="myLastState(c)!" :size="14" class="mr-1" />
+                  <v-icon v-if="c.last?.encrypted" :icon="mdiLockOutline" size="12" class="mr-1" />{{ preview(c) }}
+                </span>
                 <span v-if="convs.unread(c)" class="zk-conv__badge" :aria-label="`${convs.unread(c)} non lus`">{{ convs.unread(c) > 99 ? '99+' : convs.unread(c) }}</span>
               </div>
             </div>

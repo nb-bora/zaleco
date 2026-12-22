@@ -118,3 +118,20 @@ h1, h2, h3, h4,
   &--wide { max-width: 1440px; }
   @media (max-width: 959px) { padding: 20px 16px 96px; }
 }
+
+// Pastille « en ligne » posée sur un avatar : <span class="zk-pres"><UserAvatar /><i class="zk-pres__dot" /></span>
+.zk-pres {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  &__dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 0 2px rgb(var(--v-theme-surface));
+  }
+}

@@ -1,4 +1,4 @@
-export interface Member { id: string, displayName: string }
+export interface Member { id: string, displayName: string, online?: boolean, lastSeenAt?: string | null }
 export interface ConversationSummary {
   id: string
   kind: 'direct' | 'group'
@@ -8,6 +8,9 @@ export interface ConversationSummary {
   lastReadSeq: number
   updatedAt: string
   members: Member[]
+  /** Dernier message remis à tous les autres / lu par tous les autres (lecture : null si masquée). */
+  peersDelivered?: number
+  peersRead?: number | null
   last: { body: string, senderId: string, at: string, seq?: number, encrypted?: boolean, deleted?: boolean, attachment?: 'image' | 'audio' | 'file' | null } | null
 }
 

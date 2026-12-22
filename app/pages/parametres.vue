@@ -64,6 +64,22 @@ async function saveProfile() {
   }
 }
 
+// ---------------------------------------------------------------- confidentialité des discussions
+const privacyBusy = ref(false)
+async function savePrivacy(patch: { sharePresence?: boolean, shareReceipts?: boolean }) {
+  privacyBusy.value = true
+  try {
+    await api('/api/auth/me', { method: 'PATCH', body: patch })
+    await session.refresh()
+    notify('Confidentialité mise à jour')
+  } catch (e) {
+    notify(errorMessage(e), 'error')
+    await session.refresh()
+  } finally {
+    privacyBusy.value = false
+  }
+}
+
 // ---------------------------------------------------------------- photo de profil
 const photoInput = ref<HTMLInputElement | null>(null)
 const photoBusy = ref(false)
@@ -870,6 +886,27 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
             </v-form>
           </div>
 
+          <!-- Confidentialité des discussions -->
+          <div class="zk-panel zk-pf__card zk-pf__card--set" data-test="privacy-card">
+            <div class="zk-head">
+              <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiEyeOutline" size="26" /></span>
+              <div>
+                <h2 class="zk-head__title">Confidentialité des discussions</h2>
+                <p class="zk-muted text-body-2 mb-0">Choisissez ce que les autres voient de votre activité. Ces réglages sont réciproques : si vous masquez les vôtres, vous ne voyez pas non plus ceux des autres.</p>
+              </div>
+            </div>
+            <div class="zk-set zk-set--flush">
+              <div class="zk-set__row zk-set__row--switch">
+                <div><div id="priv-presence" class="zk-set__label">Statut en ligne et dernière connexion</div><div class="zk-set__hint">Affiche « en ligne » ou « vu aujourd'hui à 14:32 » dans vos discussions.</div></div>
+                <v-switch :model-value="session.user.value?.sharePresence !== false" :disabled="privacyBusy" color="primary" density="compact" hide-details inset aria-labelledby="priv-presence" data-test="share-presence" @update:model-value="v => savePrivacy({ sharePresence: !!v })" />
+              </div>
+              <div class="zk-set__row zk-set__row--switch">
+                <div><div id="priv-receipts" class="zk-set__label">Confirmations de lecture</div><div class="zk-set__hint">Les coches bleues indiquent qu'un message a été lu. Désactivées, vos messages restent marqués « remis ».</div></div>
+                <v-switch :model-value="session.user.value?.shareReceipts !== false" :disabled="privacyBusy" color="primary" density="compact" hide-details inset aria-labelledby="priv-receipts" data-test="share-receipts" @update:model-value="v => savePrivacy({ shareReceipts: !!v })" />
+              </div>
+            </div>
+          </div>
+
           <!-- Agenda en lecture seule -->
           <div class="zk-panel zk-pf__card" data-test="feed-card">
             <div class="zk-head">
@@ -1403,6 +1440,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     .zk-head { margin-bottom: 22px; }
   }
   &__save { grid-column: 1 / -1; padding-top: 0; }
+  &__card--set .zk-set--flush { padding: 0; }
 
   &__link {
     display: flex;
