@@ -7,6 +7,8 @@ const Envelope = z.object({
 })
 const Body = z.object({
   clientMsgId: z.string().uuid(),
+  // Réponse à un message de la même conversation (numéro d'ordre du message cité).
+  replyTo: z.number().int().min(1).optional(),
   // Conversation chiffrée de bout en bout : ciphertext à la place de body (jamais les deux).
   ciphertext: Envelope.optional(),
   body: z.string().trim().max(8000, 'Message trop long (8000 caractères max.)').default(''),
@@ -35,20 +37,24 @@ export default defineEventHandler(async (event) => {
     else if (body.ciphertext) throw createError({ statusCode: 400, message: "Cette conversation n'est pas chiffrée de bout en bout." })
 
     const select = (extra: ReturnType<typeof tx>) => tx`
-      SELECT m.id, m.seq, m.sender_id, u.display_name AS sender_name, m.client_msg_id, m.body, m.ciphertext, m.created_at
+      SELECT ${messageColumns(tx)}
         FROM messages m JOIN users u ON u.id = m.sender_id
        WHERE m.conversation_id = ${convId} ${extra}`
 
     const [existing] = await select(tx`AND m.sender_id = ${user.id} AND m.client_msg_id = ${clientMsgId}`)
-    if (existing) return { message: (await withAttachments(tx, convId, [toMessage(existing, mine)]))[0]!, duplicate: true }
+    if (existing) return { message: (await withReplies(tx, convId, await withAttachments(tx, convId, [toMessage(existing, mine)])))[0]!, duplicate: true }
+    if (body.replyTo) {
+      const [target] = await tx`SELECT 1 FROM messages WHERE conversation_id = ${convId} AND seq = ${body.replyTo}`
+      if (!target) throw createError({ statusCode: 400, message: 'Le message cité est introuvable dans cette conversation.', data: { code: 'REPLY_TARGET_NOT_FOUND' } })
+    }
 
     const [c] = await tx`
       UPDATE conversations SET last_seq = last_seq + 1, updated_at = now()
        WHERE id = ${convId} RETURNING last_seq`
     const seq = c!.last_seq
     await tx`
-      INSERT INTO messages (org_id, conversation_id, seq, sender_id, client_msg_id, body, ciphertext)
-      VALUES (${orgId}, ${convId}, ${seq}, ${user.id}, ${clientMsgId}, ${body.body}, ${body.ciphertext ? tx.json(body.ciphertext) : null})`
+      INSERT INTO messages (org_id, conversation_id, seq, sender_id, client_msg_id, body, ciphertext, reply_to_seq)
+      VALUES (${orgId}, ${convId}, ${seq}, ${user.id}, ${clientMsgId}, ${body.body}, ${body.ciphertext ? tx.json(body.ciphertext) : null}, ${body.replyTo ?? null})`
     if (attachmentIds.length) {
       // Seules ses propres pièces jointes, de cette conversation, pas encore utilisées : sinon tout est annulé.
       const linked = await tx`
@@ -60,7 +66,7 @@ export default defineEventHandler(async (event) => {
     // L'expéditeur a forcément lu son propre message.
     await tx`UPDATE conversation_members SET last_read_seq = ${seq} WHERE conversation_id = ${convId} AND user_id = ${user.id}`
     const [inserted] = await select(tx`AND m.seq = ${seq}`)
-    return { message: (await withAttachments(tx, convId, [toMessage(inserted!, mine)]))[0]!, duplicate: false }
+    return { message: (await withReplies(tx, convId, await withAttachments(tx, convId, [toMessage(inserted!, mine)])))[0]!, duplicate: false }
   })
 
   setResponseStatus(event, duplicate ? 200 : 201)

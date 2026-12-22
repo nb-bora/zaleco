@@ -2,12 +2,14 @@
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
+  mdiReply, mdiChevronDown, mdiClose,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
 
-interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean }
-interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string }
+interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, attachment: 'image' | 'audio' | 'file' | null }
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null }
+interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
 interface Page { messages: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number }
 
 const route = useRoute()
@@ -149,7 +151,8 @@ async function deliver(o: Outgoing) {
   try {
     // Conversation chiffrée : le texte est chiffré ici, dans le navigateur ; le serveur ne reçoit que l'enveloppe.
     if (conv.value?.e2ee && !o.envelope) o.envelope = await e2ee.encrypt(convId, o.clientMsgId, o.body)
-    const payload = o.envelope ? { clientMsgId: o.clientMsgId, ciphertext: o.envelope } : { clientMsgId: o.clientMsgId, body: o.body, attachmentIds: o.attachments.map(a => a.id) }
+    const replyTo = o.replyTo?.seq
+    const payload = o.envelope ? { clientMsgId: o.clientMsgId, ciphertext: o.envelope, replyTo } : { clientMsgId: o.clientMsgId, body: o.body, attachmentIds: o.attachments.map(a => a.id), replyTo }
     const res = await api<{ message: Msg }>(`${base}/messages`, { method: 'POST', body: payload })
     const [shown] = await openMsgs([res.message])
     merge([shown!])
@@ -167,7 +170,8 @@ async function deliver(o: Outgoing) {
 }
 
 function send(p: { body: string, attachments: Att[] }) {
-  const o = reactive<Outgoing>({ clientMsgId: uuidv4(), body: p.body, attachments: p.attachments, createdAt: new Date().toISOString(), status: 'sending' })
+  const o = reactive<Outgoing>({ clientMsgId: uuidv4(), body: p.body, attachments: p.attachments, createdAt: new Date().toISOString(), status: 'sending', replyTo: replyingTo.value ? previewOf(replyingTo.value) : null })
+  replyingTo.value = null
   outbox.value.push(o)
   nextTick(() => scrollToBottom(true))
   deliver(o)
@@ -182,6 +186,55 @@ function discard(o: Outgoing) {
   outbox.value = outbox.value.filter(x => x !== o)
 }
 
+// ---------------------------------------------------------------- réponse à un message (citation)
+const replyingTo = ref<Msg | null>(null)
+
+/** Aperçu court d'un message déjà lu sur cet appareil (donc déchiffré si besoin). */
+function previewOf(m: Msg): ReplyPreview {
+  return {
+    seq: m.seq, id: m.id, senderId: m.senderId, senderName: m.senderName,
+    body: m.undecryptable ? '' : m.body.slice(0, 160), encrypted: !!m.ciphertext || m.undecryptable === true,
+    attachment: m.attachments?.[0]?.kind ?? null,
+  }
+}
+/** Texte à montrer pour une citation : le contenu lu localement prime (le serveur ne voit pas les chiffrés). */
+function quoteView(rp: ReplyPreview) {
+  const local = messages.value.find(x => x.seq === rp.seq)
+  const text = local ? (local.undecryptable ? '' : local.body) : rp.body
+  const kind = local?.attachments?.[0]?.kind ?? rp.attachment
+  const who = rp.senderId === me.value ? 'Vous' : rp.senderName
+  const label = text.trim() || (kind ? attachmentLabel(kind) : '')
+  return { who, text: label || (rp.encrypted ? 'Message chiffré' : 'Message') }
+}
+const replyBar = computed(() => (replyingTo.value ? quoteView(previewOf(replyingTo.value)) : null))
+function startReply(m: Msg) {
+  replyingTo.value = m
+  nextTick(() => composer.value?.focus())
+}
+function cancelReply() { replyingTo.value = null }
+
+const flashSeq = ref<number | null>(null)
+function jumpTo(seq: number) {
+  const el = document.getElementById(`m-${seq}`)
+  if (!el) return
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  flashSeq.value = seq
+  setTimeout(() => { if (flashSeq.value === seq) flashSeq.value = null }, 1600)
+}
+
+// ---------------------------------------------------------------- menu d'un message (une seule instance partagée)
+const menu = reactive<{ open: boolean, msg: Msg | null, target: HTMLElement | [number, number] | undefined }>({ open: false, msg: null, target: undefined })
+function openMenu(e: MouseEvent | KeyboardEvent, m: Msg, fromButton = false) {
+  menu.msg = m
+  menu.target = fromButton ? (e.currentTarget as HTMLElement) : (e instanceof MouseEvent ? [e.clientX, e.clientY] : undefined)
+  menu.open = true
+}
+const menuItems = computed(() => {
+  const m = menu.msg
+  if (!m) return []
+  return [{ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) }]
+})
+
 // ---------------------------------------------------------------- aperçu des pièces jointes
 const viewer = reactive<{ open: boolean, items: Att[], index: number }>({ open: false, items: [], index: 0 })
 function openAttachment(group: Att[], a: Att) {
@@ -192,7 +245,7 @@ function openAttachment(group: Att[], a: Att) {
 }
 
 // Glisser-déposer de fichiers sur la conversation.
-const composer = ref<{ addFiles: (f: Iterable<File>) => void } | null>(null)
+const composer = ref<{ addFiles: (f: Iterable<File>) => void, focus: () => void } | null>(null)
 const dragging = ref(false)
 let dragDepth = 0
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
@@ -272,7 +325,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 </script>
 
 <template>
-  <div class="zk-thread" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop">
+  <div class="zk-thread" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop" @keydown.esc="cancelReply">
     <!-- En-tête -->
     <header class="zk-thread__head">
       <v-btn v-if="mobile" :icon="mdiArrowLeft" variant="text" :active="false" to="/discussions" aria-label="Retour aux discussions" class="ml-n2" />
@@ -352,12 +405,19 @@ onBeforeUnmount(() => clearTimeout(readTimer))
           <div v-if="r.type === 'day'" class="zk-day"><span>{{ r.label }}</span></div>
           <template v-else>
             <div v-if="r.unreadStart" class="zk-unread"><span>Nouveaux messages</span></div>
-            <div :id="`m-${r.m.seq}`" class="zk-msg" :class="{ 'is-mine': r.mine, 'is-first': r.first, 'is-last': r.last }">
+            <div :id="`m-${r.m.seq}`" class="zk-msg" :class="{ 'is-mine': r.mine, 'is-first': r.first, 'is-last': r.last, 'is-flash': flashSeq === r.m.seq }" @contextmenu.prevent="openMenu($event, r.m)">
               <div v-if="isGroup && !r.mine" class="zk-msg__avatar">
                 <UserAvatar v-if="r.last" :id="r.m.senderId" :name="r.m.senderName" :size="30" />
               </div>
               <div class="zk-msg__bubble">
+                <button type="button" class="zk-msg__more" aria-label="Actions du message" aria-haspopup="menu" @click.stop="openMenu($event, r.m, true)">
+                  <v-icon :icon="mdiChevronDown" size="18" />
+                </button>
                 <div v-if="isGroup && !r.mine && r.first" class="zk-msg__sender">{{ r.m.senderName }}</div>
+                <button v-if="r.m.replyTo" type="button" class="zk-quote" :aria-label="`Aller au message cité de ${quoteView(r.m.replyTo).who}`" @click="jumpTo(r.m.replyTo.seq)">
+                  <span class="zk-quote__who">{{ quoteView(r.m.replyTo).who }}</span>
+                  <span class="zk-quote__text">{{ quoteView(r.m.replyTo).text }}</span>
+                </button>
                 <ChatMessageAttachments v-if="r.m.attachments?.length" :items="r.m.attachments" :base="base" :mine="r.mine" @open="openAttachment(r.m.attachments, $event)" />
                 <span v-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
                 <span v-else-if="r.m.body" class="zk-msg__text">{{ r.m.body }}</span>
@@ -373,6 +433,10 @@ onBeforeUnmount(() => clearTimeout(readTimer))
         <!-- Messages en attente / en échec -->
         <div v-for="o in outbox" :key="o.clientMsgId" class="zk-msg is-mine is-first is-last" :class="{ 'is-failed': o.status === 'failed' }">
           <div class="zk-msg__bubble">
+            <div v-if="o.replyTo" class="zk-quote is-static">
+              <span class="zk-quote__who">{{ quoteView(o.replyTo).who }}</span>
+              <span class="zk-quote__text">{{ quoteView(o.replyTo).text }}</span>
+            </div>
             <ChatMessageAttachments v-if="o.attachments.length" :items="o.attachments" :base="base" mine @open="openAttachment(o.attachments, $event)" />
             <span v-if="o.body" class="zk-msg__text">{{ o.body }}</span>
             <span class="zk-msg__meta">
@@ -405,6 +469,21 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     </v-fade-transition>
 
     <div v-if="syncError && online" class="zk-thread__sync" role="status">Synchronisation interrompue, nouvel essai automatique…</div>
+
+    <v-menu v-model="menu.open" :target="menu.target" location="bottom end" :close-on-content-click="true">
+      <v-list density="compact" min-width="200" role="menu">
+        <v-list-item v-for="it in menuItems" :key="it.key" :prepend-icon="it.icon" :title="it.label" role="menuitem" @click="it.run()" />
+      </v-list>
+    </v-menu>
+
+    <div v-if="replyBar" class="zk-replybar">
+      <v-icon :icon="mdiReply" size="18" class="zk-replybar__icon" />
+      <div class="zk-replybar__body">
+        <span class="zk-replybar__who">Réponse à {{ replyBar.who }}</span>
+        <span class="zk-replybar__text">{{ replyBar.text }}</span>
+      </div>
+      <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Annuler la réponse" @click="cancelReply" />
+    </div>
 
     <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="conv?.e2ee ? undefined : base" @send="send" />
 
@@ -563,6 +642,14 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     outline: 1px solid rgba(var(--v-theme-error), 0.4);
   }
 
+  &__more {
+    position: absolute; top: 2px; right: 4px; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%;
+    background: inherit; opacity: 0; transition: opacity 120ms; color: inherit;
+    &:focus-visible { opacity: 1; outline: 2px solid rgb(var(--v-theme-primary)); }
+  }
+  &:hover &__more, &__bubble:focus-within &__more { opacity: 0.8; }
+  @media (hover: none) { &__more { opacity: 0.6; } }
+  &.is-flash &__bubble { animation: zk-flash 1.6s ease-out; }
   &__sender {
     font-size: 0.75rem;
     font-weight: 600;
@@ -601,6 +688,26 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       &:hover { text-decoration: underline; }
     }
   }
+}
+
+@keyframes zk-flash { 0%, 40% { outline: 3px solid rgba(var(--v-theme-primary), 0.7); outline-offset: 2px; } 100% { outline: 3px solid transparent; outline-offset: 2px; } }
+.zk-quote {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; margin: 0 0 6px; padding: 5px 10px;
+  border-left: 3px solid rgb(var(--v-theme-primary)); border-radius: 8px; background: rgba(0, 0, 0, 0.07); color: inherit; cursor: pointer;
+  &.is-static { cursor: default; }
+  &__who { font-size: 0.74rem; font-weight: 700; color: rgb(var(--v-theme-primary)); }
+  // Dans une bulle « mes messages » (fond de la couleur principale) : tout en clair pour rester lisible.
+  .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.16); border-left-color: rgba(255, 255, 255, 0.8); }
+  .zk-msg.is-mine &__who { color: inherit; }
+  &__text { font-size: 0.82rem; opacity: 0.85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+}
+.zk-replybar {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; background: rgb(var(--v-theme-surface));
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  &__icon { color: rgb(var(--v-theme-primary)); flex: none; }
+  &__body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 10px; border-left: 3px solid rgb(var(--v-theme-primary)); }
+  &__who { font-size: 0.76rem; font-weight: 700; color: rgb(var(--v-theme-primary)); }
+  &__text { font-size: 0.84rem; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 .zk-skel {
