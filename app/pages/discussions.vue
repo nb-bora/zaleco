@@ -33,7 +33,7 @@ const filtered = computed(() => {
     if (filter.value === 'unread' && !convs.unread(c)) return false
     if (filter.value === 'group' && c.kind !== 'group') return false
     if (!q) return true
-    const last = c.last && !c.last.encrypted ? c.last.body : ''
+    const last = c.last && !c.last.encrypted && !c.last.deleted ? c.last.body : ''
     return foldText(`${convs.titleOf(c)} ${c.members.map(m => m.displayName).join(' ')} ${last}`).includes(q)
   })
 })
@@ -41,7 +41,7 @@ const filtered = computed(() => {
 function preview(c: ConversationSummary) {
   if (!c.last) return "Aucun message pour l'instant"
   // Un message chiffré n'est lisible que dans la conversation ouverte : la liste n'affiche pas de texte déchiffré.
-  const text = c.last.encrypted ? 'Message chiffré' : (c.last.body || attachmentLabel(c.last.attachment))
+  const text = c.last.deleted ? 'Message supprimé' : c.last.encrypted ? 'Message chiffré' : (c.last.body || attachmentLabel(c.last.attachment))
   const mine = c.last.senderId === session.user.value?.id
   if (mine) return `Vous : ${text}`
   if (c.kind === 'group') {

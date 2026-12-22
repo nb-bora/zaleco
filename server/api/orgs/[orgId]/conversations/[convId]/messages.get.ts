@@ -24,14 +24,16 @@ export default defineEventHandler(async (event) => {
     const [head] = await tx`SELECT last_rev FROM conversations WHERE id = ${convId}`
     const rev = Number(head!.last_rev)
     const base = tx`
-      SELECT ${messageColumns(tx)}
+      SELECT ${messageColumns(tx, user.id)}
         FROM messages m JOIN users u ON u.id = m.sender_id
        WHERE m.conversation_id = ${convId}`
+    // Les messages que j'ai supprimés « pour moi » ne figurent plus dans les pages ; le flux de modifications, lui, les signale (hidden).
+    const visible = tx`AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.conversation_id = m.conversation_id AND h.message_seq = m.seq AND h.user_id = ${user.id})`
     let rows
     if (q.after !== undefined) {
-      rows = await tx`${base} AND m.seq > ${q.after} ORDER BY m.seq ASC LIMIT ${q.limit + 1}`
+      rows = await tx`${base} AND m.seq > ${q.after} ${visible} ORDER BY m.seq ASC LIMIT ${q.limit + 1}`
     } else {
-      rows = await tx`${base} ${q.before ? tx`AND m.seq < ${q.before}` : tx``} ORDER BY m.seq DESC LIMIT ${q.limit + 1}`
+      rows = await tx`${base} ${q.before ? tx`AND m.seq < ${q.before}` : tx``} ${visible} ORDER BY m.seq DESC LIMIT ${q.limit + 1}`
     }
     const hasMore = rows.length > q.limit
     let page = await hydrateMessages(tx, convId, user.id, rows.slice(0, q.limit).map(r => toMessage(r, mine)))

@@ -2,14 +2,14 @@
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
-  mdiReply, mdiChevronDown, mdiClose, mdiPlus,
+  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
 
-interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, attachment: 'image' | 'audio' | 'file' | null }
+interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, deleted?: boolean, attachment: 'image' | 'audio' | 'file' | null }
 interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
-interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[] }
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean }
 interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
 interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number }
 
@@ -51,8 +51,20 @@ let rev = 0
 /** Champs qui changent après l'envoi : on les reprend sans toucher au texte déjà déchiffré sur cet appareil. */
 function applyChanged(changed: Msg[] = []) {
   for (const c of changed) {
+    if (c.hidden) { // supprimé « pour moi » depuis un autre appareil
+      messages.value = messages.value.filter(m => m.seq !== c.seq)
+      continue
+    }
     const i = messages.value.findIndex(m => m.seq === c.seq)
-    if (i >= 0) messages.value[i] = { ...messages.value[i]!, reactions: c.reactions }
+    if (i < 0) continue
+    const cur = messages.value[i]!
+    if (c.deletedAt) {
+      messages.value[i] = { ...cur, body: '', attachments: [], reactions: [], ciphertext: null, undecryptable: false, editedAt: null, deletedAt: c.deletedAt }
+      continue
+    }
+    // Le texte d'un message chiffré reste celui déjà déchiffré ici ; un message en clair repend le texte du serveur (modification).
+    const body = cur.ciphertext || cur.undecryptable ? cur.body : c.body
+    messages.value[i] = { ...cur, body, reactions: c.reactions, editedAt: c.editedAt ?? null }
   }
 }
 
@@ -183,6 +195,7 @@ async function deliver(o: Outgoing) {
 }
 
 function send(p: { body: string, attachments: Att[] }) {
+  if (editing.value) { void submitEdit(p.body); return }
   const o = reactive<Outgoing>({ clientMsgId: uuidv4(), body: p.body, attachments: p.attachments, createdAt: new Date().toISOString(), status: 'sending', replyTo: replyingTo.value ? previewOf(replyingTo.value) : null })
   replyingTo.value = null
   outbox.value.push(o)
@@ -213,6 +226,7 @@ function previewOf(m: Msg): ReplyPreview {
 /** Texte à montrer pour une citation : le contenu lu localement prime (le serveur ne voit pas les chiffrés). */
 function quoteView(rp: ReplyPreview) {
   const local = messages.value.find(x => x.seq === rp.seq)
+  if (local?.deletedAt || (!local && rp.deleted)) return { who: rp.senderId === me.value ? 'Vous' : rp.senderName, text: 'Message supprimé' }
   const text = local ? (local.undecryptable ? '' : local.body) : rp.body
   const kind = local?.attachments?.[0]?.kind ?? rp.attachment
   const who = rp.senderId === me.value ? 'Vous' : rp.senderName
@@ -225,6 +239,78 @@ function startReply(m: Msg) {
   nextTick(() => composer.value?.focus())
 }
 function cancelReply() { replyingTo.value = null }
+/** Échap : abandonne la modification en cours, sinon la réponse en cours. */
+function cancelCompose() {
+  if (editing.value) cancelEdit()
+  else cancelReply()
+}
+
+// ---------------------------------------------------------------- modifier / supprimer un message
+const editing = ref<Msg | null>(null)
+let draftBeforeEdit = ''
+const actionError = ref<string | null>(null)
+const editWindowMs = MESSAGE_EDIT_WINDOW_MIN * 60_000
+
+/** Modifiable : mon message texte, non supprimé, en clair (le serveur ne peut pas réécrire un chiffré), dans le délai. */
+function canEdit(m: Msg) {
+  return m.senderId === me.value && !m.deletedAt && !conv.value?.e2ee && !m.ciphertext && !m.undecryptable
+    && !!m.body && Date.now() - +new Date(m.createdAt) < editWindowMs
+}
+function startEdit(m: Msg) {
+  actionError.value = null
+  replyingTo.value = null
+  if (!editing.value) draftBeforeEdit = composer.value?.getText() ?? ''
+  editing.value = m
+  composer.value?.setText(m.body)
+}
+function cancelEdit() {
+  if (!editing.value) return
+  editing.value = null
+  composer.value?.setText(draftBeforeEdit)
+  draftBeforeEdit = ''
+}
+async function submitEdit(body: string) {
+  const m = editing.value
+  if (!m) return
+  if (body === m.body) { cancelEdit(); return } // rien n'a changé
+  actionError.value = null
+  try {
+    const res = await api<{ message: Msg }>(`${base}/messages/${m.seq}`, { method: 'PATCH', body: { body } })
+    const i = messages.value.findIndex(x => x.seq === m.seq)
+    if (i >= 0) messages.value[i] = { ...messages.value[i]!, body: res.message.body, editedAt: res.message.editedAt ?? null }
+    editing.value = null
+    composer.value?.setText(draftBeforeEdit)
+    draftBeforeEdit = ''
+  } catch (e) {
+    actionError.value = errorMessage(e)
+    composer.value?.setText(body) // le texte saisi n'est pas perdu
+  }
+}
+
+const del = reactive<{ open: boolean, msg: Msg | null, busy: boolean }>({ open: false, msg: null, busy: false })
+function askDelete(m: Msg) {
+  actionError.value = null
+  del.msg = m
+  del.open = true
+}
+async function confirmDelete(scope: 'me' | 'all') {
+  const m = del.msg
+  if (!m || del.busy) return
+  del.busy = true
+  try {
+    const res = await api<{ message?: Msg }>(`${base}/messages/${m.seq}?scope=${scope}`, { method: 'DELETE' })
+    if (scope === 'me') messages.value = messages.value.filter(x => x.seq !== m.seq)
+    else applyChanged(res.message ? [res.message] : [])
+    if (editing.value?.seq === m.seq) cancelEdit()
+    if (replyingTo.value?.seq === m.seq) cancelReply()
+    del.open = false
+  } catch (e) {
+    actionError.value = errorMessage(e)
+    del.open = false
+  } finally {
+    del.busy = false
+  }
+}
 
 const flashSeq = ref<number | null>(null)
 function jumpTo(seq: number) {
@@ -290,7 +376,11 @@ function openMenu(e: MouseEvent | KeyboardEvent, m: Msg, fromButton = false) {
 const menuItems = computed(() => {
   const m = menu.msg
   if (!m) return []
-  return [{ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) }]
+  const items: { key: string, label: string, icon: string, run: () => void }[] = []
+  if (!m.deletedAt) items.push({ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) })
+  if (canEdit(m)) items.push({ key: 'edit', label: 'Modifier', icon: mdiPencilOutline, run: () => startEdit(m) })
+  items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, run: () => askDelete(m) })
+  return items
 })
 
 // ---------------------------------------------------------------- aperçu des pièces jointes
@@ -303,7 +393,7 @@ function openAttachment(group: Att[], a: Att) {
 }
 
 // Glisser-déposer de fichiers sur la conversation.
-const composer = ref<{ addFiles: (f: Iterable<File>) => void, focus: () => void } | null>(null)
+const composer = ref<{ addFiles: (f: Iterable<File>) => void, focus: () => void, getText: () => string, setText: (t: string) => void } | null>(null)
 const dragging = ref(false)
 let dragDepth = 0
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
@@ -383,7 +473,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 </script>
 
 <template>
-  <div class="zk-thread" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop" @keydown.esc="cancelReply">
+  <div class="zk-thread" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop" @keydown.esc="cancelCompose">
     <!-- En-tête -->
     <header class="zk-thread__head">
       <v-btn v-if="mobile" :icon="mdiArrowLeft" variant="text" :active="false" to="/discussions" aria-label="Retour aux discussions" class="ml-n2" />
@@ -473,18 +563,20 @@ onBeforeUnmount(() => clearTimeout(readTimer))
                   <v-icon :icon="mdiChevronDown" size="18" />
                 </button>
                 <div v-if="isGroup && !r.mine && r.first" class="zk-msg__sender">{{ r.m.senderName }}</div>
-                <button v-if="r.m.replyTo" type="button" class="zk-quote" :aria-label="`Aller au message cité de ${quoteView(r.m.replyTo).who}`" @click="jumpTo(r.m.replyTo.seq)">
+                <button v-if="r.m.replyTo && !r.m.deletedAt" type="button" class="zk-quote" :aria-label="`Aller au message cité de ${quoteView(r.m.replyTo).who}`" @click="jumpTo(r.m.replyTo.seq)">
                   <span class="zk-quote__who">{{ quoteView(r.m.replyTo).who }}</span>
                   <span class="zk-quote__text">{{ quoteView(r.m.replyTo).text }}</span>
                 </button>
-                <ChatMessageAttachments v-if="r.m.attachments?.length" :items="r.m.attachments" :base="base" :mine="r.mine" @open="openAttachment(r.m.attachments, $event)" />
-                <span v-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
+                <ChatMessageAttachments v-if="r.m.attachments?.length && !r.m.deletedAt" :items="r.m.attachments" :base="base" :mine="r.mine" @open="openAttachment(r.m.attachments, $event)" />
+                <span v-if="r.m.deletedAt" class="zk-msg__text zk-msg__gone"><v-icon :icon="mdiCancel" size="14" /> {{ r.mine ? 'Vous avez supprimé ce message' : 'Ce message a été supprimé' }}</span>
+                <span v-else-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
                 <span v-else-if="r.m.body" class="zk-msg__text">{{ r.m.body }}</span>
                 <span class="zk-msg__meta">
+                  <span v-if="r.m.editedAt && !r.m.deletedAt" class="zk-msg__edited" title="Ce message a été modifié">modifié</span>
                   <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
                   <v-icon v-if="r.mine" :icon="mdiCheck" size="13" aria-label="Envoyé" />
                 </span>
-                <div v-if="r.m.reactions?.length" class="zk-reacts" role="group" aria-label="Réactions">
+                <div v-if="r.m.reactions?.length && !r.m.deletedAt" class="zk-reacts" role="group" aria-label="Réactions">
                   <button
                     v-for="g in r.m.reactions" :key="g.emoji" type="button" class="zk-react" :class="{ 'is-mine': g.mine }"
                     :title="reactionTitle(g)" :aria-label="`${g.emoji} ${g.count}${g.mine ? ', votre réaction' : ''}`" :aria-pressed="g.mine" @click="react(r.m, g.emoji)"
@@ -533,12 +625,12 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       </v-btn>
     </v-fade-transition>
 
-    <div v-if="reactionError" class="zk-thread__sync" role="alert">{{ reactionError }}</div>
+    <div v-if="reactionError || actionError" class="zk-thread__sync" role="alert">{{ actionError ?? reactionError }}</div>
     <div v-if="syncError && online" class="zk-thread__sync" role="status">Synchronisation interrompue, nouvel essai automatique…</div>
 
     <v-menu v-model="menu.open" :target="menu.target" location="bottom end" :close-on-content-click="true">
       <v-card class="zk-menu" min-width="220" elevation="8">
-        <div class="zk-menu__emojis" role="group" aria-label="Réagir au message">
+        <div v-if="menu.msg && !menu.msg.deletedAt" class="zk-menu__emojis" role="group" aria-label="Réagir au message">
           <button
             v-for="e in QUICK_REACTIONS" :key="e" type="button" class="zk-menu__emoji" :class="{ 'is-on': myReaction(menu.msg) === e }"
             :aria-label="`Réagir avec ${e}`" :aria-pressed="myReaction(menu.msg) === e" @click="pickReaction(e)"
@@ -547,7 +639,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
             <v-icon :icon="mdiPlus" size="20" />
           </button>
         </div>
-        <ChatEmojiPicker v-if="menu.more" @pick="pickReaction" />
+        <ChatEmojiPicker v-if="menu.more && menu.msg && !menu.msg.deletedAt" @pick="pickReaction" />
         <v-list density="compact" role="menu" class="pa-0">
           <v-list-item v-for="it in menuItems" :key="it.key" :prepend-icon="it.icon" :title="it.label" role="menuitem" @click="it.run()" />
         </v-list>
@@ -563,7 +655,30 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Annuler la réponse" @click="cancelReply" />
     </div>
 
-    <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="conv?.e2ee ? undefined : base" @send="send" />
+    <div v-if="editing" class="zk-replybar">
+      <v-icon :icon="mdiPencilOutline" size="18" class="zk-replybar__icon" />
+      <div class="zk-replybar__body">
+        <span class="zk-replybar__who">Modifier le message</span>
+        <span class="zk-replybar__text">{{ editing.body }}</span>
+      </div>
+      <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Annuler la modification" @click="cancelEdit" />
+    </div>
+
+    <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="conv?.e2ee || editing ? undefined : base" @send="send" />
+
+    <v-dialog v-model="del.open" max-width="400">
+      <v-card v-if="del.msg" title="Supprimer le message ?" rounded="lg">
+        <v-card-text class="pt-0">
+          <template v-if="del.msg.senderId === me">« Pour tous » efface définitivement le contenu, les pièces jointes et les réactions chez tout le monde. « Pour moi » ne le retire que de votre affichage.</template>
+          <template v-else>Le message disparaîtra de votre affichage ; les autres participants le verront toujours.</template>
+        </v-card-text>
+        <v-card-actions class="flex-wrap justify-end ga-1 pa-4 pt-0">
+          <v-btn variant="text" :disabled="del.busy" @click="del.open = false">Annuler</v-btn>
+          <v-btn variant="tonal" :loading="del.busy" @click="confirmDelete('me')">Pour moi</v-btn>
+          <v-btn v-if="del.msg.senderId === me && !del.msg.deletedAt" color="error" variant="flat" :loading="del.busy" @click="confirmDelete('all')">Pour tous</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <ChatAttachmentViewer v-model="viewer.open" v-model:index="viewer.index" :items="viewer.items" :base="base" />
 
@@ -796,6 +911,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.18); &.is-mine { border-color: rgba(255, 255, 255, 0.85); } }
   &__n { font-size: 0.74rem; font-weight: 600; }
 }
+.zk-msg__gone { font-style: italic; opacity: 0.75; display: inline-flex; align-items: center; gap: 6px; }
+.zk-msg__edited { font-style: italic; margin-right: 4px; opacity: 0.8; }
 .zk-replybar {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; background: rgb(var(--v-theme-surface));
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));

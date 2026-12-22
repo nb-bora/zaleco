@@ -26,7 +26,7 @@ describe('messages : réponse à un message', () => {
     assert.equal(r.status, 201, JSON.stringify(r.body))
     assert.equal(r.body.message.replyToSeq, first.seq)
     assert.deepEqual(r.body.message.replyTo, {
-      seq: first.seq, id: first.id, senderId: A.id, senderName: first.senderName, body: 'Bonjour, on se voit à 14 h ?', encrypted: false, attachment: null,
+      seq: first.seq, id: first.id, senderId: A.id, senderName: first.senderName, body: 'Bonjour, on se voit à 14 h ?', encrypted: false, deleted: false, attachment: null,
     })
   })
 

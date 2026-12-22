@@ -14,6 +14,7 @@ export function conversationPreview(c: ConversationSummary, meId: string | undef
   if (!l) return { text: 'Aucun message pour l\'instant', who: null, kind: 'none' }
   const mine = l.senderId === meId
   const who = mine ? 'Vous' : c.kind === 'group' ? (c.members.find(m => m.id === l.senderId)?.displayName.split(/\s+/)[0] ?? null) : null
+  if (l.deleted) return { text: 'Message supprimé', who, kind: 'text' }
   if (l.encrypted) return { text: 'Message chiffré', who, kind: 'encrypted' }
   if (l.body) return { text: l.body.replace(/\s+/g, ' ').trim(), who, kind: 'text' }
   const a = l.attachment

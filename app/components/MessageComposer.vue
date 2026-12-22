@@ -142,7 +142,13 @@ function onKey(e: KeyboardEvent) {
 }
 
 onBeforeUnmount(() => pending.value.forEach(p => p.preview && URL.revokeObjectURL(p.preview)))
-defineExpose({ focus: () => area.value?.focus(), addFiles })
+defineExpose({
+  focus: () => area.value?.focus(),
+  addFiles,
+  getText: () => text.value,
+  /** Remplace le texte saisi (modification d'un message, restauration d'un brouillon). */
+  setText: (t: string) => { text.value = t; nextTick(() => { autosize(); area.value?.focus(); area.value?.setSelectionRange(t.length, t.length) }) },
+})
 </script>
 
 <template>

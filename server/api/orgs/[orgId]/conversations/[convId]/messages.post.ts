@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
     else if (body.ciphertext) throw createError({ statusCode: 400, message: "Cette conversation n'est pas chiffrée de bout en bout." })
 
     const select = (extra: ReturnType<typeof tx>) => tx`
-      SELECT ${messageColumns(tx)}
+      SELECT ${messageColumns(tx, user.id)}
         FROM messages m JOIN users u ON u.id = m.sender_id
        WHERE m.conversation_id = ${convId} ${extra}`
 
