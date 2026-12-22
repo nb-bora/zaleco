@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   mdiAccountOutline, mdiShieldLockOutline, mdiDomain, mdiLaptop, mdiCellphone, mdiLogout,
-  mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline,
+  mdiAccountPlusOutline, mdiAlertCircleOutline, mdiCheck, mdiPlus, mdiCheckDecagram, mdiEyeOutline, mdiEyeOffOutline, mdiPaletteOutline,
   mdiEmailFastOutline, mdiSend, mdiClose, mdiEmailAlertOutline, mdiInformationOutline, mdiCameraOutline, mdiTrashCanOutline,
   mdiCalendarSyncOutline, mdiLinkVariantPlus, mdiContentCopy, mdiCalendarClock, mdiMapMarkerOutline, mdiCogOutline,
   mdiEmailOutline, mdiBriefcaseOutline, mdiCrownOutline, mdiWeb, mdiLockOutline, mdiRefresh, mdiLinkVariant, mdiChevronDown,
@@ -66,6 +66,7 @@ async function saveProfile() {
 
 // ---------------------------------------------------------------- confidentialité des discussions
 const privacyBusy = ref(false)
+const wall = useChatWallpaper()
 async function savePrivacy(patch: { sharePresence?: boolean, shareReceipts?: boolean }) {
   privacyBusy.value = true
   try {
@@ -903,6 +904,39 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               <div class="zk-set__row zk-set__row--switch">
                 <div><div id="priv-receipts" class="zk-set__label">Confirmations de lecture</div><div class="zk-set__hint">Les coches bleues indiquent qu'un message a été lu. Désactivées, vos messages restent marqués « remis ».</div></div>
                 <v-switch :model-value="session.user.value?.shareReceipts !== false" :disabled="privacyBusy" color="primary" density="compact" hide-details inset aria-labelledby="priv-receipts" data-test="share-receipts" @update:model-value="v => savePrivacy({ shareReceipts: !!v })" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Fond des discussions (propre à cet appareil) -->
+          <div class="zk-panel zk-pf__card zk-pf__card--set" data-test="wallpaper-card">
+            <div class="zk-head">
+              <span class="zk-head__icon zk-head__icon--lg"><v-icon :icon="mdiPaletteOutline" size="26" /></span>
+              <div>
+                <h2 class="zk-head__title">Fond des discussions</h2>
+                <p class="zk-muted text-body-2 mb-0">Choisissez le décor derrière vos messages. Ce réglage est propre à cet appareil.</p>
+              </div>
+            </div>
+            <div class="zk-wp">
+              <div class="zk-wp__preview" aria-hidden="true">
+                <ChatWallpaper conv-id="apercu" :quiet="false" />
+                <div class="zk-wp__bubble zk-wp__bubble--in">Salut ! On se voit à 14 h ?</div>
+                <div class="zk-wp__bubble zk-wp__bubble--out">Parfait, à tout à l'heure 👍</div>
+              </div>
+              <div class="zk-wp__opts">
+                <div class="zk-set__label" id="wp-style">Style</div>
+                <v-btn-toggle :model-value="wall.config.value.style" mandatory divided density="comfortable" color="primary" variant="outlined" aria-labelledby="wp-style" data-test="wall-style" @update:model-value="v => wall.update({ style: v })">
+                  <v-btn value="doodle">Motifs</v-btn>
+                  <v-btn value="plain">Uni</v-btn>
+                </v-btn-toggle>
+                <div class="zk-set__label mt-4" id="wp-tint">Teinte</div>
+                <div class="zk-wp__tints" role="radiogroup" aria-labelledby="wp-tint">
+                  <button v-for="t in WALL_TINTS" :key="t.id" type="button" role="radio" class="zk-wp__tint" :class="{ 'is-on': wall.config.value.tint === t.id }" :aria-checked="wall.config.value.tint === t.id" :aria-label="t.label" :title="t.label" :data-test="`wall-tint-${t.id}`" :style="{ background: t.swatch }" @click="wall.update({ tint: t.id })" />
+                </div>
+                <div class="zk-set__row zk-set__row--switch mt-3 px-0">
+                  <div><div id="wp-motion" class="zk-set__label">Animer le fond</div><div class="zk-set__hint">Dérive lente des motifs, légère parallaxe au défilement. Désactivé automatiquement si votre système réduit les animations.</div></div>
+                  <v-switch :model-value="wall.config.value.motion" color="primary" density="compact" hide-details inset aria-labelledby="wp-motion" data-test="wall-motion" @update:model-value="v => wall.update({ motion: !!v })" />
+                </div>
               </div>
             </div>
           </div>
@@ -1780,4 +1814,21 @@ $line: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   & + li { border-top: 0 !important; }
 }
 .min-w-0 { min-width: 0; }
+
+.zk-wp { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.1fr); gap: 20px; align-items: start; margin-top: 14px; @media (max-width: 759px) { grid-template-columns: 1fr; } }
+.zk-wp__preview {
+  position: relative; isolation: isolate; overflow: hidden; min-height: 220px; padding: 18px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: var(--zk-radius); background: rgb(var(--v-theme-background));
+}
+.zk-wp__bubble { max-width: 78%; padding: 7px 12px; font-size: 0.86rem; border-radius: var(--zk-radius); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12); }
+.zk-wp__bubble--in { align-self: flex-start; background: rgb(var(--v-theme-surface)); }
+.zk-wp__bubble--out { align-self: flex-end; background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); }
+.zk-wp__tints { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.zk-wp__tint {
+  width: 34px; height: 34px; border-radius: var(--zk-radius); cursor: pointer; border: 2px solid transparent;
+  box-shadow: 0 0 0 1px rgba(var(--v-border-color), 0.28); transition: transform 120ms;
+  &:hover { transform: scale(1.08); }
+  &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+  &.is-on { border-color: rgb(var(--v-theme-surface)); box-shadow: 0 0 0 2px rgb(var(--v-theme-primary)); }
+}
 </style>

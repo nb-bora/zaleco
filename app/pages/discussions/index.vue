@@ -6,6 +6,7 @@ const open = () => navigateTo({ query: { nouveau: '1' } })
 
 <template>
   <div class="zk-thread-empty">
+    <ChatWallpaper />
     <EmptyState :icon="mdiForumOutline" title="Sélectionnez une discussion" text="Choisissez une conversation à gauche, ou commencez-en une nouvelle.">
       <v-btn color="primary" :prepend-icon="mdiSquareEditOutline" @click="open">Nouvelle discussion</v-btn>
     </EmptyState>
@@ -21,9 +22,9 @@ const open = () => navigateTo({ query: { nouveau: '1' } })
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background:
-    radial-gradient(60% 50% at 50% 38%, rgba(var(--v-theme-primary), 0.07), transparent 70%),
-    rgb(var(--v-theme-background));
+  position: relative;
+  isolation: isolate;
+  background: rgb(var(--v-theme-background));
 }
 .zk-thread-empty__note {
   display: flex;

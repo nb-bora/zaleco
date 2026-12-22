@@ -45,6 +45,7 @@ const syncError = ref(false)
 
 const scroller = ref<HTMLElement | null>(null)
 const atBottom = ref(true)
+const wall = ref<{ setScroll: (top: number) => void } | null>(null)
 const newBelow = ref(0)
 
 const lastSeq = computed(() => messages.value.at(-1)?.seq ?? 0)
@@ -528,6 +529,7 @@ function onScroll() {
   const el = scroller.value
   if (!el) return
   atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  wall.value?.setScroll(el.scrollTop)
   if (atBottom.value) {
     newBelow.value = 0
     markRead()
@@ -603,6 +605,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
         </span>
         <v-avatar v-else size="40" color="secondary" variant="tonal"><v-icon :icon="mdiAccountGroup" /></v-avatar>
         <div class="zk-thread__title">
+    <ChatWallpaper ref="wall" :conv-id="convId" />
           <div class="zk-thread__name">{{ title }}</div>
           <div class="zk-thread__sub" :class="{ 'is-online': peerStatus?.online }" aria-live="polite">{{ subtitle }}</div>
         </div>
@@ -883,9 +886,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(80% 40% at 50% 0%, rgba(var(--v-theme-primary), 0.05), transparent 70%),
-    rgb(var(--v-theme-background));
+  isolation: isolate; // le fond (ChatWallpaper) se place derrière le contenu, devant cette couleur
+  background: rgb(var(--v-theme-background));
 
   &__head {
     display: flex;
@@ -924,7 +926,13 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     text-align: center;
     padding: 8px 0 4px;
     font-size: 0.75rem;
-    color: rgba(var(--v-theme-on-surface), 0.45);
+    color: rgba(var(--v-theme-on-surface), 0.6);
+    span {
+      padding: 3px 10px;
+      border-radius: var(--zk-radius);
+      background: rgba(var(--v-theme-surface), 0.92);
+      border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+    }
   }
   &__jump {
     position: absolute;
