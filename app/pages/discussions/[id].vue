@@ -2,14 +2,14 @@
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
-  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff,
+  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff, mdiStar, mdiStarOutline, mdiStarOff,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
 
 interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, deleted?: boolean, attachment: 'image' | 'audio' | 'file' | null }
 interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
-interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean, forwarded?: boolean }
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean, forwarded?: boolean, starred?: boolean }
 interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
 interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number, pins?: ReplyPreview[] }
 
@@ -59,12 +59,12 @@ function applyChanged(changed: Msg[] = []) {
     if (i < 0) continue
     const cur = messages.value[i]!
     if (c.deletedAt) {
-      messages.value[i] = { ...cur, body: '', attachments: [], reactions: [], ciphertext: null, undecryptable: false, editedAt: null, deletedAt: c.deletedAt }
+      messages.value[i] = { ...cur, body: '', attachments: [], reactions: [], ciphertext: null, undecryptable: false, editedAt: null, deletedAt: c.deletedAt, starred: false }
       continue
     }
     // Le texte d'un message chiffré reste celui déjà déchiffré ici ; un message en clair repend le texte du serveur (modification).
     const body = cur.ciphertext || cur.undecryptable ? cur.body : c.body
-    messages.value[i] = { ...cur, body, reactions: c.reactions, editedAt: c.editedAt ?? null }
+    messages.value[i] = { ...cur, body, reactions: c.reactions, editedAt: c.editedAt ?? null, starred: c.starred }
   }
 }
 
@@ -96,6 +96,7 @@ async function loadInitial() {
     if (unreadMarker.value) document.getElementById(`m-${unreadMarker.value}`)?.scrollIntoView({ block: 'center' })
     else scrollToBottom(false)
     markRead()
+    void openTargetFromQuery()
   } catch (e) {
     if (statusOf(e) === 404) state.value = 'notfound'
     else {
@@ -341,6 +342,29 @@ async function jumpTo(seq: number) {
   setTimeout(() => { if (flashSeq.value === seq) flashSeq.value = null }, 1600)
 }
 
+/** Ouverture depuis les favoris : /discussions/<id>?m=<numéro du message>. */
+async function openTargetFromQuery() {
+  const seq = Number(route.query.m)
+  if (Number.isInteger(seq) && seq > 0) await jumpTo(seq)
+}
+watch(() => route.query.m, () => { if (state.value === 'ready') void openTargetFromQuery() })
+
+// ---------------------------------------------------------------- favoris (privés)
+async function toggleStar(m: Msg) {
+  const i = messages.value.findIndex(x => x.seq === m.seq)
+  if (i < 0) return
+  const was = !!messages.value[i]!.starred
+  actionError.value = null
+  messages.value[i] = { ...messages.value[i]!, starred: !was } // affichage immédiat
+  try {
+    await api(`${base}/messages/${m.seq}/star`, { method: was ? 'DELETE' : 'PUT' })
+  } catch (e) {
+    const j = messages.value.findIndex(x => x.seq === m.seq)
+    if (j >= 0) messages.value[j] = { ...messages.value[j]!, starred: was }
+    actionError.value = errorMessage(e)
+  }
+}
+
 // ---------------------------------------------------------------- messages épinglés
 const pins = ref<ReplyPreview[]>([])
 const pinIdx = ref(0)
@@ -422,6 +446,7 @@ const menuItems = computed(() => {
   const items: { key: string, label: string, icon: string, run: () => void }[] = []
   if (!m.deletedAt) items.push({ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) })
   if (!m.deletedAt) items.push({ key: 'pin', label: isPinned(m) ? 'Détacher' : 'Épingler', icon: isPinned(m) ? mdiPinOff : mdiPin, run: () => void togglePin(m) })
+  if (!m.deletedAt) items.push({ key: 'star', label: m.starred ? 'Retirer des favoris' : 'Mettre en favori', icon: m.starred ? mdiStarOff : mdiStarOutline, run: () => void toggleStar(m) })
   if (canForward(m)) items.push({ key: 'forward', label: 'Transférer', icon: mdiShare, run: () => startForward(m) })
   if (canEdit(m)) items.push({ key: 'edit', label: 'Modifier', icon: mdiPencilOutline, run: () => startEdit(m) })
   items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, run: () => askDelete(m) })
@@ -627,6 +652,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
                 <span v-else-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
                 <span v-else-if="r.m.body" class="zk-msg__text">{{ r.m.body }}</span>
                 <span class="zk-msg__meta">
+                  <v-icon v-if="r.m.starred && !r.m.deletedAt" :icon="mdiStar" size="12" class="zk-msg__star" aria-label="Favori" />
                   <v-icon v-if="isPinned(r.m)" :icon="mdiPin" size="12" class="zk-msg__pin" aria-label="Épinglé" />
                   <span v-if="r.m.editedAt && !r.m.deletedAt" class="zk-msg__edited" title="Ce message a été modifié">modifié</span>
                   <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
@@ -969,6 +995,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.18); &.is-mine { border-color: rgba(255, 255, 255, 0.85); } }
   &__n { font-size: 0.74rem; font-weight: 600; }
 }
+.zk-msg__star { opacity: 0.85; margin-right: 4px; }
 .zk-msg__pin { opacity: 0.7; margin-right: 4px; transform: rotate(35deg); }
 .zk-pinbar {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 16px; cursor: pointer; z-index: 1;

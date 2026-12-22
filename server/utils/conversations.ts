@@ -30,5 +30,6 @@ export function toMessage(r: Record<string, any>, mine?: Set<string>) {
     deletedAt: (r.deleted_at as string | null) ?? null,
     hidden: !!r.hidden,
     forwarded: !!r.forwarded,
+    starred: !!r.starred,
   }
 }

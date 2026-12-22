@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup, mdiLockOutline, mdiMagnifyRemoveOutline, mdiClose } from '@mdi/js'
+import { mdiMagnify, mdiSquareEditOutline, mdiChatOutline, mdiAlertCircleOutline, mdiAccountGroup, mdiLockOutline, mdiMagnifyRemoveOutline, mdiClose, mdiStarOutline } from '@mdi/js'
 import { foldText } from '../../shared/utils/search'
 import { useDisplay } from 'vuetify'
 import type { ConversationSummary } from '~/composables/useConversations'
@@ -14,6 +14,7 @@ const { mobile } = useDisplay()
 
 const search = ref('')
 const newDialog = ref(false)
+const starredDialog = ref(false)
 const activeId = computed(() => (route.params.id as string | undefined) ?? null)
 
 type Filter = 'all' | 'unread' | 'group'
@@ -69,11 +70,18 @@ watch(() => route.query.nouveau, (v) => {
           <h1 class="text-h5">Discussions</h1>
           <p class="zk-chat__sub">{{ unreadCount ? `${unreadCount} conversation${unreadCount > 1 ? 's' : ''} non lue${unreadCount > 1 ? 's' : ''}` : 'Tout est à jour' }}</p>
         </div>
-        <v-tooltip text="Nouvelle discussion">
-          <template #activator="{ props }">
-            <v-btn v-bind="props" :icon="mdiSquareEditOutline" variant="tonal" color="primary" size="small" aria-label="Nouvelle discussion" @click="newDialog = true" />
-          </template>
-        </v-tooltip>
+        <div class="d-flex ga-2">
+          <v-tooltip text="Messages favoris">
+            <template #activator="{ props }">
+              <v-btn v-bind="props" :icon="mdiStarOutline" variant="text" size="small" aria-label="Messages favoris" @click="starredDialog = true" />
+            </template>
+          </v-tooltip>
+          <v-tooltip text="Nouvelle discussion">
+            <template #activator="{ props }">
+              <v-btn v-bind="props" :icon="mdiSquareEditOutline" variant="tonal" color="primary" size="small" aria-label="Nouvelle discussion" @click="newDialog = true" />
+            </template>
+          </v-tooltip>
+        </div>
       </div>
       <div class="zk-chat__search">
         <label class="zk-chat__field">
@@ -131,6 +139,7 @@ watch(() => route.query.nouveau, (v) => {
     </section>
 
     <NewConversationDialog v-model="newDialog" />
+    <ChatStarredDialog v-model="starredDialog" />
   </div>
 </template>
 

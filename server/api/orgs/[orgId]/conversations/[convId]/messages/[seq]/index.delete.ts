@@ -34,6 +34,7 @@ export default defineEventHandler(async (event) => {
       await tx`UPDATE messages SET body = '', ciphertext = NULL, deleted_at = now(), deleted_by = ${user.id}, edited_at = NULL, pinned_at = NULL, pinned_by = NULL WHERE conversation_id = ${convId} AND seq = ${seq}`
       await tx`DELETE FROM attachments WHERE conversation_id = ${convId} AND message_seq = ${seq}`
       await tx`DELETE FROM message_reactions WHERE conversation_id = ${convId} AND message_seq = ${seq}`
+      await tx`DELETE FROM message_stars WHERE conversation_id = ${convId} AND message_seq = ${seq}`
       await bumpRev(tx, convId, seq)
       await audit(tx, { orgId, actorId: user.id, action: 'message.delete', target: convId, meta: { seq } })
     }
