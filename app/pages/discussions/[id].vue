@@ -3,11 +3,12 @@ import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
   mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff, mdiStar, mdiStarOutline, mdiStarOff,
-  mdiInformationOutline, mdiContentCopy, mdiEmoticonHappyOutline,
+  mdiInformationOutline, mdiContentCopy, mdiEmoticonHappyOutline, mdiPhoneOutline, mdiPhoneInTalkOutline,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
 import { lastSeenLabel, receiptState, type PeerReceipt } from '../../../shared/utils/receipts'
+import type { MeetingSummary } from '~/composables/useMeetings'
 
 interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, deleted?: boolean, attachment: 'image' | 'audio' | 'file' | null }
 interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
@@ -588,8 +589,17 @@ const subtitle = computed(() => {
   return peerStatus.value?.text ?? 'Message privé'
 })
 
+// Appel instantané en cours dans cette discussion (la liste renvoie aussi les réunions des autres discussions).
+const liveCall = ref<MeetingSummary | null>(null)
+const myName = computed(() => session.user.value?.displayName)
+async function loadLiveCall() {
+  const all = await meetings.active()
+  liveCall.value = all.find(c => c.conversationId === convId) ?? null
+}
+
 onMounted(loadInitial)
 usePolling(sync, 2500)
+usePolling(loadLiveCall, 6000)
 onBeforeUnmount(() => clearTimeout(readTimer))
 </script>
 
@@ -612,7 +622,12 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       </template>
       <v-skeleton-loader v-else type="list-item-avatar" class="flex-1-1 bg-transparent" />
       <v-spacer />
-      <v-tooltip text="Démarrer un appel vidéo" location="bottom">
+      <v-tooltip text="Appel vocal" location="bottom">
+        <template #activator="{ props }">
+          <v-btn v-bind="props" :icon="mdiPhoneOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" :disabled="!conv" aria-label="Démarrer un appel vocal" @click="meetings.start({ conversationId: convId, audioOnly: true })" />
+        </template>
+      </v-tooltip>
+      <v-tooltip text="Appel vidéo" location="bottom">
         <template #activator="{ props }">
           <v-btn v-bind="props" :icon="mdiVideoOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" :disabled="!conv" aria-label="Démarrer un appel vidéo" @click="meetings.start({ conversationId: convId })" />
         </template>
@@ -642,6 +657,13 @@ onBeforeUnmount(() => clearTimeout(readTimer))
         </template>
       </v-tooltip>
     </header>
+
+    <!-- Appel en cours dans cette discussion : sans cela, l'autre personne ne saurait pas qu'on l'appelle. -->
+    <div v-if="liveCall" class="zk-callbar" role="status">
+      <v-icon :icon="mdiPhoneInTalkOutline" size="20" class="zk-callbar__icon" />
+      <span class="zk-callbar__text"><b>{{ liveCall.creatorName === myName ? 'Vous avez lancé un appel' : `${liveCall.creatorName} a lancé un appel` }}</b> · en cours</span>
+      <v-btn color="success" size="small" variant="flat" :prepend-icon="mdiPhoneOutline" :loading="meetings.starting.value" @click="meetings.start({ conversationId: convId, audioOnly: true })">Rejoindre</v-btn>
+    </div>
 
     <!-- Messages épinglés -->
     <button v-if="pinView" type="button" class="zk-pinbar" :aria-label="`Message épinglé de ${pinView.who} : ${pinView.text}. Aller au message`" @click="openPin">
@@ -1128,6 +1150,12 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 }
 .zk-msg__star { opacity: 0.85; margin-right: 4px; }
 .zk-msg__pin { opacity: 0.7; margin-right: 4px; transform: rotate(35deg); }
+.zk-callbar {
+  display: flex; align-items: center; gap: 10px; padding: 8px 16px; z-index: 1;
+  background: rgba(var(--v-theme-success), 0.1); border-bottom: 1px solid rgba(var(--v-theme-success), 0.3);
+  &__icon { color: rgb(var(--v-theme-success)); flex: none; }
+  &__text { flex: 1; min-width: 0; font-size: 0.86rem; }
+}
 .zk-pinbar {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 16px; cursor: pointer; z-index: 1;
   background: rgb(var(--v-theme-surface)); border: 0; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); color: inherit;

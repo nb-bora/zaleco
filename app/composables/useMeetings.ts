@@ -7,14 +7,16 @@ export function useMeetings() {
   const error = ref<string | null>(null)
 
   /** Crée (ou retrouve, si la discussion a déjà un appel en cours) puis ouvre la salle d'attente. */
-  async function start(opts: { conversationId?: string, title?: string } = {}) {
+  async function start(opts: { conversationId?: string, title?: string, audioOnly?: boolean } = {}) {
     const orgId = session.currentOrg.value?.id
     if (!orgId || starting.value) return
     starting.value = true
     error.value = null
     try {
-      const c = await api<{ code: string }>(`/api/orgs/${orgId}/calls`, { method: 'POST', body: opts })
-      await navigateTo(`/appel/${orgId}/${c.code}`)
+      const { audioOnly, ...body } = opts
+      const c = await api<{ code: string }>(`/api/orgs/${orgId}/calls`, { method: 'POST', body })
+      // Appel vocal : la salle d'attente n'ouvre pas la caméra (on peut l'allumer ensuite).
+      await navigateTo({ path: `/appel/${orgId}/${c.code}`, query: audioOnly ? { audio: '1' } : {} })
     } catch (e) {
       error.value = errorMessage(e)
     } finally {

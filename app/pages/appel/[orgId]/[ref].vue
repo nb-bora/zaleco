@@ -35,7 +35,9 @@ async function loadPreview() {
   }
 }
 
-const lobby = reactive({ mic: true, cam: true, micId: '' as string, camId: '' as string, stream: null as MediaStream | null, denied: false, level: 0 })
+// ?audio=1 : appel vocal. On ne demande ni n'allume la caméra tant que la personne ne le décide pas.
+const audioOnly = ref(route.query.audio === '1')
+const lobby = reactive({ mic: true, cam: !audioOnly.value, micId: '' as string, camId: '' as string, stream: null as MediaStream | null, denied: false, level: 0 })
 const lobbyVideo = ref<HTMLVideoElement | null>(null)
 let audioCtx: AudioContext | null = null
 let raf = 0
@@ -49,19 +51,22 @@ function stopPreview() {
   lobby.level = 0
 }
 
+/** Ouvre micro (et caméra, sauf appel vocal) ; si l'un des deux manque ou est refusé, garde l'autre. */
+async function openPreviewStream(): Promise<MediaStream | null> {
+  const media = navigator.mediaDevices
+  const audio: MediaTrackConstraints | boolean = lobby.micId ? { deviceId: { exact: lobby.micId } } : true
+  if (audioOnly.value) return media.getUserMedia({ audio }).catch(() => null)
+  const video: MediaTrackConstraints = lobby.camId ? { deviceId: { exact: lobby.camId } } : { width: { ideal: 1280 }, height: { ideal: 720 } }
+  try { return await media.getUserMedia({ audio, video }) } catch {
+    const [a, v] = await Promise.all([media.getUserMedia({ audio }).catch(() => null), media.getUserMedia({ video }).catch(() => null)])
+    return a || v ? new MediaStream([...(a?.getTracks() ?? []), ...(v?.getTracks() ?? [])]) : null
+  }
+}
+
 async function startPreview() {
   if (!secure) return
   stopPreview()
-  const want = { audio: lobby.micId ? { deviceId: { exact: lobby.micId } } : true, video: lobby.camId ? { deviceId: { exact: lobby.camId } } : { width: { ideal: 1280 }, height: { ideal: 720 } } }
-  let s: MediaStream | null = null
-  try { s = await navigator.mediaDevices.getUserMedia(want) } catch {
-    // Un seul des deux périphériques manque ou est refusé : on tente chacun séparément.
-    const [a, v] = await Promise.all([
-      navigator.mediaDevices.getUserMedia({ audio: want.audio }).catch(() => null),
-      navigator.mediaDevices.getUserMedia({ video: want.video }).catch(() => null),
-    ])
-    s = a || v ? new MediaStream([...(a?.getTracks() ?? []), ...(v?.getTracks() ?? [])]) : null
-  }
+  const s = await openPreviewStream()
   lobby.denied = !s
   lobby.stream = s
   await room.refreshDevices().catch(() => {})
@@ -91,6 +96,11 @@ async function startPreview() {
 
 function lobbyToggle(kind: 'mic' | 'cam') {
   lobby[kind] = !lobby[kind]
+  if (kind === 'cam' && lobby.cam && audioOnly.value) { // appel vocal : on demande la caméra seulement maintenant
+    audioOnly.value = false
+    void startPreview()
+    return
+  }
   const tracks = kind === 'mic' ? lobby.stream?.getAudioTracks() : lobby.stream?.getVideoTracks()
   tracks?.forEach(t => (t.enabled = lobby[kind]))
 }
@@ -449,6 +459,7 @@ const insideText = computed(() => {
           <div v-if="!lobby.stream?.getVideoTracks().length || !lobby.cam" class="zk-lobby__off">
             <template v-if="!secure"><v-icon :icon="mdiLockOutline" size="30" /><p>La caméra et le micro exigent une connexion sécurisée (HTTPS, ou localhost).</p></template>
             <template v-else-if="lobby.denied"><v-icon :icon="mdiVideoOff" size="30" /><p>Caméra et micro non autorisés. Autorisez-les dans la barre d'adresse, puis rechargez.</p></template>
+            <template v-else-if="audioOnly"><v-icon :icon="mdiMicrophone" size="30" /><p>Appel vocal : votre caméra reste éteinte. Vous pourrez l'allumer à tout moment.</p></template>
             <template v-else><p>{{ lobby.stream ? 'Caméra désactivée' : 'Démarrage de la caméra…' }}</p></template>
           </div>
           <div class="zk-lobby__ctrl">
