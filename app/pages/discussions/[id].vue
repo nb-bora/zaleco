@@ -3,6 +3,7 @@ import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
   mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff, mdiStar, mdiStarOutline, mdiStarOff,
+  mdiInformationOutline, mdiContentCopy, mdiEmoticonHappyOutline,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
@@ -443,15 +444,32 @@ function openMenu(e: MouseEvent | KeyboardEvent, m: Msg, fromButton = false) {
 const menuItems = computed(() => {
   const m = menu.msg
   if (!m) return []
-  const items: { key: string, label: string, icon: string, run: () => void }[] = []
+  // Même ordre que les messageries usuelles : consulter, répondre, copier, réagir, transférer, modifier — puis, à part, supprimer.
+  const items: { key: string, label: string, icon: string, run: () => void, keepOpen?: boolean, danger?: boolean, separated?: boolean }[] = []
+  if (!m.deletedAt) items.push({ key: 'info', label: 'Infos du message', icon: mdiInformationOutline, run: () => { info.msg = m; info.open = true } })
   if (!m.deletedAt) items.push({ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) })
+  if (canCopy(m)) items.push({ key: 'copy', label: 'Copier', icon: mdiContentCopy, run: () => copyMessage(m) })
+  if (!m.deletedAt) items.push({ key: 'react', label: 'Réagir', icon: mdiEmoticonHappyOutline, keepOpen: true, run: () => { menu.more = !menu.more } })
   if (!m.deletedAt) items.push({ key: 'pin', label: isPinned(m) ? 'Détacher' : 'Épingler', icon: isPinned(m) ? mdiPinOff : mdiPin, run: () => void togglePin(m) })
   if (!m.deletedAt) items.push({ key: 'star', label: m.starred ? 'Retirer des favoris' : 'Mettre en favori', icon: m.starred ? mdiStarOff : mdiStarOutline, run: () => void toggleStar(m) })
   if (canForward(m)) items.push({ key: 'forward', label: 'Transférer', icon: mdiShare, run: () => startForward(m) })
   if (canEdit(m)) items.push({ key: 'edit', label: 'Modifier', icon: mdiPencilOutline, run: () => startEdit(m) })
-  items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, run: () => askDelete(m) })
+  items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, danger: true, separated: true, run: () => askDelete(m) })
   return items
 })
+
+const canCopy = (m: Msg) => !m.deletedAt && !m.undecryptable && !!m.body.trim()
+const copied = ref(false)
+async function copyMessage(m: Msg) {
+  try {
+    await navigator.clipboard.writeText(m.body)
+    copied.value = true
+  } catch {
+    actionError.value = 'Copie impossible : le navigateur a refusé l\'accès au presse-papiers.'
+  }
+}
+const info = reactive<{ open: boolean, msg: Msg | null }>({ open: false, msg: null })
+const fullDate = (iso: string) => new Date(iso).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 // ---------------------------------------------------------------- aperçu des pièces jointes
 const viewer = reactive<{ open: boolean, items: Att[], index: number }>({ open: false, items: [], index: 0 })
@@ -710,23 +728,55 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     <div v-if="reactionError || actionError" class="zk-thread__sync" role="alert">{{ actionError ?? reactionError }}</div>
     <div v-if="syncError && online" class="zk-thread__sync" role="status">Synchronisation interrompue, nouvel essai automatique…</div>
 
-    <v-menu v-model="menu.open" :target="menu.target" location="bottom end" :close-on-content-click="true">
-      <v-card class="zk-menu" min-width="220" elevation="8">
+    <v-menu v-model="menu.open" :target="menu.target" location="bottom end" :close-on-content-click="false" content-class="zk-menu-pop" @update:model-value="v => { if (!v) menu.more = false }">
+      <div class="zk-menu">
         <div v-if="menu.msg && !menu.msg.deletedAt" class="zk-menu__emojis" role="group" aria-label="Réagir au message">
           <button
             v-for="e in QUICK_REACTIONS" :key="e" type="button" class="zk-menu__emoji" :class="{ 'is-on': myReaction(menu.msg) === e }"
             :aria-label="`Réagir avec ${e}`" :aria-pressed="myReaction(menu.msg) === e" @click="pickReaction(e)"
           >{{ e }}</button>
-          <button type="button" class="zk-menu__emoji" aria-label="Plus d'emojis" :aria-expanded="menu.more" @click.stop="menu.more = !menu.more">
+          <button type="button" class="zk-menu__emoji zk-menu__emoji--more" aria-label="Plus d'emojis" :aria-expanded="menu.more" @click="menu.more = !menu.more">
             <v-icon :icon="mdiPlus" size="20" />
           </button>
         </div>
-        <ChatEmojiPicker v-if="menu.more && menu.msg && !menu.msg.deletedAt" @pick="pickReaction" />
-        <v-list density="compact" role="menu" class="pa-0">
-          <v-list-item v-for="it in menuItems" :key="it.key" :prepend-icon="it.icon" :title="it.label" role="menuitem" @click="it.run()" />
-        </v-list>
-      </v-card>
+        <ChatEmojiPicker v-if="menu.more && menu.msg && !menu.msg.deletedAt" class="zk-menu__picker" @pick="pickReaction" />
+        <div class="zk-menu__list" role="menu">
+          <template v-for="it in menuItems" :key="it.key">
+            <div v-if="it.separated" class="zk-menu__sep" role="separator" />
+            <button type="button" role="menuitem" class="zk-menu__item" :class="{ 'is-danger': it.danger }" @click="it.keepOpen ? it.run() : (menu.open = false, it.run())">
+              <v-icon :icon="it.icon" size="20" />
+              <span>{{ it.label }}</span>
+            </button>
+          </template>
+        </div>
+      </div>
     </v-menu>
+
+    <v-snackbar v-model="copied" :timeout="1800" location="bottom" rounded="pill">Message copié</v-snackbar>
+
+    <v-dialog v-model="info.open" max-width="420">
+      <v-card v-if="info.msg" rounded="xl" class="zk-info">
+        <v-card-title class="d-flex align-center px-6 pt-5 pb-2">
+          Infos du message
+          <v-spacer />
+          <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Fermer" @click="info.open = false" />
+        </v-card-title>
+        <v-card-text class="px-6 pb-6">
+          <dl class="zk-info__list">
+            <div><dt>Envoyé par</dt><dd>{{ info.msg.senderId === me ? 'Vous' : info.msg.senderName }}</dd></div>
+            <div><dt>Envoyé le</dt><dd>{{ fullDate(info.msg.createdAt) }}</dd></div>
+            <div v-if="info.msg.editedAt"><dt>Modifié le</dt><dd>{{ fullDate(info.msg.editedAt) }}</dd></div>
+            <div v-if="info.msg.forwarded"><dt>Origine</dt><dd>Message transféré</dd></div>
+          </dl>
+          <template v-if="info.msg.reactions?.length">
+            <div class="zk-info__title">Réactions</div>
+            <ul class="zk-info__reacts">
+              <li v-for="g in info.msg.reactions" :key="g.emoji"><span class="zk-info__emoji">{{ g.emoji }}</span><span>{{ g.names.join(', ') }}<template v-if="g.count > g.names.length"> et {{ g.count - g.names.length }} autre(s)</template></span></li>
+            </ul>
+          </template>
+        </v-card-text>
+      </v-card>
+    </v-dialog>
 
     <div v-if="replyBar" class="zk-replybar">
       <v-icon :icon="mdiReply" size="18" class="zk-replybar__icon" />
@@ -979,13 +1029,38 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   &__text { font-size: 0.82rem; opacity: 0.85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 }
 .zk-menu {
-  border-radius: 16px; overflow: hidden;
-  &__emojis { display: flex; gap: 2px; padding: 8px 8px 6px; }
-  &__emoji {
-    width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; font-size: 1.35rem; line-height: 1;
-    transition: transform 100ms; &:hover { transform: scale(1.2); background: rgba(var(--v-theme-on-surface), 0.08); }
-    &.is-on { background: rgba(var(--v-theme-primary), 0.18); }
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end; min-width: 260px; max-width: calc(100vw - 24px);
+  // Barre d'emojis : une pastille flottante à part, au-dessus de la liste d'actions.
+  &__emojis {
+    display: flex; gap: 2px; padding: 6px 8px; border-radius: 999px; background: rgb(var(--v-theme-surface));
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(var(--v-border-color), 0.12);
   }
+  &__emoji {
+    width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; font-size: 1.45rem; line-height: 1;
+    transition: transform 120ms var(--zk-ease), background-color 120ms;
+    &:hover { transform: scale(1.18); background: rgba(var(--v-theme-on-surface), 0.08); }
+    &.is-on { background: rgba(var(--v-theme-primary), 0.18); }
+    &--more { font-size: 1rem; background: rgba(var(--v-theme-on-surface), 0.07); margin-left: 2px; color: rgba(var(--v-theme-on-surface), 0.7); }
+  }
+  &__picker { align-self: stretch; border-radius: 16px; overflow: hidden; background: rgb(var(--v-theme-surface)); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+  &__list {
+    align-self: stretch; padding: 6px; border-radius: 18px; background: rgb(var(--v-theme-surface));
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(var(--v-border-color), 0.12);
+  }
+  &__item {
+    display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 14px; border-radius: 12px; text-align: left; font-size: 0.95rem;
+    color: rgb(var(--v-theme-on-surface)); transition: background-color 100ms;
+    .v-icon { color: rgba(var(--v-theme-on-surface), 0.62); }
+    &:hover, &:focus-visible { background: rgba(var(--v-theme-on-surface), 0.07); }
+    &.is-danger, &.is-danger .v-icon { color: rgb(var(--v-theme-error)); }
+  }
+  &__sep { height: 1px; margin: 6px 8px; background: rgba(var(--v-border-color), var(--v-border-opacity)); }
+}
+.zk-info {
+  &__list { display: grid; gap: 14px; margin: 0; > div { display: grid; gap: 2px; } dt { font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.6); } dd { margin: 0; font-weight: 500; } }
+  &__title { margin: 20px 0 8px; font-size: 0.78rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(var(--v-theme-on-surface), 0.6); }
+  &__reacts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; li { display: flex; align-items: center; gap: 12px; } }
+  &__emoji { font-size: 1.4rem; line-height: 1; }
 }
 .zk-reacts { display: flex; flex-wrap: wrap; gap: 4px; clear: both; padding-top: 6px; }
 .zk-react {
@@ -1022,5 +1097,15 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   display: flex;
   margin: 12px 0;
   &--mine { justify-content: flex-end; }
+}
+</style>
+
+<style lang="scss">
+/* Le menu d'un message est téléporté hors du composant : son conteneur doit être transparent pour que la barre d'emojis flotte. */
+.zk-menu-pop.v-overlay__content {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
 }
 </style>
