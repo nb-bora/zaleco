@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
        WHERE m.conversation_id = ${convId} ${extra}`
 
     const [existing] = await select(tx`AND m.sender_id = ${user.id} AND m.client_msg_id = ${clientMsgId}`)
-    if (existing) return { message: (await withReplies(tx, convId, await withAttachments(tx, convId, [toMessage(existing, mine)])))[0]!, duplicate: true }
+    if (existing) return { message: (await hydrateMessages(tx, convId, user.id, [toMessage(existing, mine)]))[0]!, duplicate: true }
     if (body.replyTo) {
       const [target] = await tx`SELECT 1 FROM messages WHERE conversation_id = ${convId} AND seq = ${body.replyTo}`
       if (!target) throw createError({ statusCode: 400, message: 'Le message cité est introuvable dans cette conversation.', data: { code: 'REPLY_TARGET_NOT_FOUND' } })
@@ -66,7 +66,7 @@ export default defineEventHandler(async (event) => {
     // L'expéditeur a forcément lu son propre message.
     await tx`UPDATE conversation_members SET last_read_seq = ${seq} WHERE conversation_id = ${convId} AND user_id = ${user.id}`
     const [inserted] = await select(tx`AND m.seq = ${seq}`)
-    return { message: (await withReplies(tx, convId, await withAttachments(tx, convId, [toMessage(inserted!, mine)])))[0]!, duplicate: false }
+    return { message: (await hydrateMessages(tx, convId, user.id, [toMessage(inserted!, mine)]))[0]!, duplicate: false }
   })
 
   setResponseStatus(event, duplicate ? 200 : 201)

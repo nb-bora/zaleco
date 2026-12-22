@@ -2,10 +2,13 @@ import { z } from 'zod'
 
 // Synchronisation par curseur : after=<seq> (nouveaux messages, ordre croissant),
 // before=<seq> (historique plus ancien) ou rien (les plus récents).
+// sinceRev=<révision> : renvoie aussi, dans `changed`, les messages modifiés depuis (réactions, etc.) ;
+// `rev` est la révision courante à fournir au prochain appel.
 const Query = z.object({
   after: z.coerce.number().int().min(0).optional(),
   before: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  sinceRev: z.coerce.number().int().min(0).optional(),
 })
 
 export default defineEventHandler(async (event) => {
@@ -17,6 +20,9 @@ export default defineEventHandler(async (event) => {
 
   return withOrg(orgId, async (tx) => {
     const { lastReadSeq } = await assertParticipant(tx, convId, user.id)
+    // La révision est lue AVANT les messages : une modification survenue entre les deux sera reprise au prochain appel.
+    const [head] = await tx`SELECT last_rev FROM conversations WHERE id = ${convId}`
+    const rev = Number(head!.last_rev)
     const base = tx`
       SELECT ${messageColumns(tx)}
         FROM messages m JOIN users u ON u.id = m.sender_id
@@ -28,9 +34,11 @@ export default defineEventHandler(async (event) => {
       rows = await tx`${base} ${q.before ? tx`AND m.seq < ${q.before}` : tx``} ORDER BY m.seq DESC LIMIT ${q.limit + 1}`
     }
     const hasMore = rows.length > q.limit
-    let page = await withReplies(tx, convId, await withAttachments(tx, convId, rows.slice(0, q.limit).map(r => toMessage(r, mine))))
+    let page = await hydrateMessages(tx, convId, user.id, rows.slice(0, q.limit).map(r => toMessage(r, mine)))
     if (q.after === undefined) page = page.reverse()
+    const changedRows = q.sinceRev === undefined ? [] : await tx`${base} AND m.rev > ${q.sinceRev} ORDER BY m.rev ASC LIMIT 200`
+    const changed = await hydrateMessages(tx, convId, user.id, changedRows.map(r => toMessage(r, mine)))
     const [c] = await tx`SELECT last_seq FROM conversations WHERE id = ${convId}`
-    return { messages: page, hasMore, lastSeq: Number(c!.last_seq), lastReadSeq }
+    return { messages: page, changed, hasMore, lastSeq: Number(c!.last_seq), lastReadSeq, rev }
   })
 })

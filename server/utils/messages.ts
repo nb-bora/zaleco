@@ -3,7 +3,7 @@
 
 /** Colonnes lues pour un message. */
 export const messageColumns = (tx: Tx) => tx`
-  m.id, m.seq, m.sender_id, u.display_name AS sender_name, m.client_msg_id, m.body, m.ciphertext, m.created_at, m.reply_to_seq`
+  m.id, m.seq, m.sender_id, u.display_name AS sender_name, m.client_msg_id, m.body, m.ciphertext, m.created_at, m.reply_to_seq, m.rev`
 
 /** Aperçu court du message cité (le contenu chiffré n'est jamais lu par le serveur : le navigateur complète). */
 export interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, attachment: 'image' | 'audio' | 'file' | null }
@@ -22,4 +22,51 @@ export async function withReplies<T extends { replyToSeq: number | null }>(tx: T
     body: r.body as string, encrypted: !!r.encrypted, attachment: (r.att as ReplyPreview['attachment']) ?? null,
   }]))
   return messages.map(m => ({ ...m, replyTo: m.replyToSeq === null ? null : (by.get(m.replyToSeq) ?? null) }))
+}
+
+// ---------------------------------------------------------------- réactions
+export interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
+
+export async function withReactions<T extends { seq: number }>(tx: Tx, conversationId: string, userId: string, messages: T[]) {
+  const seqs = messages.map(m => m.seq)
+  const rows = seqs.length
+    ? await tx`
+        SELECT r.message_seq, r.emoji, r.user_id, u.display_name
+          FROM message_reactions r JOIN users u ON u.id = r.user_id
+         WHERE r.conversation_id = ${conversationId} AND r.message_seq = ANY(${seqs}::bigint[])
+         ORDER BY r.created_at, r.user_id`
+    : []
+  const by = new Map<number, ReactionGroup[]>()
+  for (const r of rows) {
+    const k = Number(r.message_seq)
+    const groups = by.get(k) ?? []
+    let g = groups.find(x => x.emoji === r.emoji)
+    if (!g) { g = { emoji: r.emoji as string, count: 0, mine: false, names: [] }; groups.push(g) }
+    g.count++
+    g.mine ||= r.user_id === userId
+    if (g.names.length < 8) g.names.push(r.display_name as string)
+    by.set(k, groups)
+  }
+  return messages.map(m => ({ ...m, reactions: by.get(m.seq) ?? [] }))
+}
+
+/** Une modification de message : nouvelle révision de la conversation, posée sur le message. Dans la transaction d'organisation. */
+export async function bumpRev(tx: Tx, conversationId: string, seq: number): Promise<number> {
+  const [c] = await tx`UPDATE conversations SET last_rev = last_rev + 1 WHERE id = ${conversationId} RETURNING last_rev`
+  const rev = Number(c!.last_rev)
+  await tx`UPDATE messages SET rev = ${rev} WHERE conversation_id = ${conversationId} AND seq = ${seq}`
+  return rev
+}
+
+/** Un seul emoji (un seul « caractère » affiché) : pas de texte libre dans les réactions. */
+export function isSingleEmoji(s: string) {
+  if (!s || s.length > 32) return false
+  const seg = [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(s)]
+  return seg.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(s)
+}
+
+// ---------------------------------------------------------------- assemblage
+/** Un message complet : pièces jointes, citation, réactions. Utilisé par la lecture ET l'envoi, pour une forme unique. */
+export async function hydrateMessages(tx: Tx, conversationId: string, userId: string, messages: ReturnType<typeof toMessage>[]) {
+  return withReactions(tx, conversationId, userId, await withReplies(tx, conversationId, await withAttachments(tx, conversationId, messages)))
 }

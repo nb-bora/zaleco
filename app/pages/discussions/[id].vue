@@ -2,15 +2,16 @@
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
-  mdiReply, mdiChevronDown, mdiClose,
+  mdiReply, mdiChevronDown, mdiClose, mdiPlus,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
 
 interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, attachment: 'image' | 'audio' | 'file' | null }
-interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null }
+interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[] }
 interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
-interface Page { messages: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number }
+interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number }
 
 const route = useRoute()
 const session = useSession()
@@ -45,6 +46,15 @@ const atBottom = ref(true)
 const newBelow = ref(0)
 
 const lastSeq = computed(() => messages.value.at(-1)?.seq ?? 0)
+// Révision des modifications déjà reçues (réactions, etc.) : le serveur ne renvoie que ce qui a changé depuis.
+let rev = 0
+/** Champs qui changent après l'envoi : on les reprend sans toucher au texte déjà déchiffré sur cet appareil. */
+function applyChanged(changed: Msg[] = []) {
+  for (const c of changed) {
+    const i = messages.value.findIndex(m => m.seq === c.seq)
+    if (i >= 0) messages.value[i] = { ...messages.value[i]!, reactions: c.reactions }
+  }
+}
 
 function merge(incoming: Msg[]) {
   if (!incoming.length) return 0
@@ -64,6 +74,7 @@ async function loadInitial() {
   try {
     const page = await api<Page>(`${base}/messages?limit=50`)
     messages.value = await openMsgs(page.messages)
+    rev = page.rev
     hasMore.value = page.hasMore
     const firstUnread = page.messages.find(m => m.seq > page.lastReadSeq && m.senderId !== me.value)
     unreadMarker.value = firstUnread?.seq ?? null
@@ -107,9 +118,11 @@ async function sync() {
   try {
     let more = true
     while (more) {
-      const page = await api<Page>(`${base}/messages?after=${lastSeq.value}&limit=200`)
+      const page = await api<Page>(`${base}/messages?after=${lastSeq.value}&limit=200&sinceRev=${rev}`)
       const wasAtBottom = atBottom.value
       const added = merge(await openMsgs(page.messages))
+      applyChanged(page.changed)
+      rev = Math.max(rev, page.rev)
       more = page.hasMore
       if (added || page.messages.length) {
         await nextTick()
@@ -222,10 +235,55 @@ function jumpTo(seq: number) {
   setTimeout(() => { if (flashSeq.value === seq) flashSeq.value = null }, 1600)
 }
 
+// ---------------------------------------------------------------- réactions
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+const myReaction = (m: Msg | null) => m?.reactions?.find(g => g.mine)?.emoji ?? null
+const reactionError = ref<string | null>(null)
+
+/** Copie locale avec ma réaction posée (emoji) ou retirée (null) : affichage immédiat avant la réponse du serveur. */
+function withMyReaction(list: ReactionGroup[] = [], emoji: string | null, myName: string): ReactionGroup[] {
+  const out = list.map(g => ({ ...g }))
+  const cur = out.find(g => g.mine)
+  if (cur) {
+    cur.count--; cur.mine = false; cur.names = cur.names.filter(n => n !== myName)
+  }
+  if (emoji) {
+    let g = out.find(x => x.emoji === emoji)
+    if (!g) { g = { emoji, count: 0, mine: false, names: [] }; out.push(g) }
+    g.count++; g.mine = true; g.names = [...g.names, myName]
+  }
+  return out.filter(g => g.count > 0)
+}
+
+async function react(m: Msg, emoji: string) {
+  const i = messages.value.findIndex(x => x.seq === m.seq)
+  if (i < 0) return
+  const before = messages.value[i]!.reactions ?? []
+  const remove = myReaction(messages.value[i]!) === emoji // taper deux fois la même réaction la retire
+  reactionError.value = null
+  messages.value[i] = { ...messages.value[i]!, reactions: withMyReaction(before, remove ? null : emoji, session.user.value?.displayName ?? '') }
+  try {
+    const res = await api<{ reactions: ReactionGroup[] }>(`${base}/messages/${m.seq}/reaction`, remove ? { method: 'DELETE' } : { method: 'PUT', body: { emoji } })
+    const j = messages.value.findIndex(x => x.seq === m.seq)
+    if (j >= 0) messages.value[j] = { ...messages.value[j]!, reactions: res.reactions }
+  } catch (e) {
+    const j = messages.value.findIndex(x => x.seq === m.seq)
+    if (j >= 0) messages.value[j] = { ...messages.value[j]!, reactions: before }
+    reactionError.value = errorMessage(e)
+  }
+}
+const reactionTitle = (g: ReactionGroup) => `${g.names.join(', ')}${g.count > g.names.length ? ` et ${g.count - g.names.length} autre(s)` : ''} : ${g.emoji}`
+
 // ---------------------------------------------------------------- menu d'un message (une seule instance partagée)
-const menu = reactive<{ open: boolean, msg: Msg | null, target: HTMLElement | [number, number] | undefined }>({ open: false, msg: null, target: undefined })
+const menu = reactive<{ open: boolean, msg: Msg | null, target: HTMLElement | [number, number] | undefined, more: boolean }>({ open: false, msg: null, target: undefined, more: false })
+function pickReaction(emoji: string) {
+  const m = menu.msg
+  menu.open = false
+  if (m) react(m, emoji)
+}
 function openMenu(e: MouseEvent | KeyboardEvent, m: Msg, fromButton = false) {
   menu.msg = m
+  menu.more = false
   menu.target = fromButton ? (e.currentTarget as HTMLElement) : (e instanceof MouseEvent ? [e.clientX, e.clientY] : undefined)
   menu.open = true
 }
@@ -356,6 +414,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
         </template>
         <template v-if="conv?.e2ee">
           Seuls vous et votre interlocuteur pouvez lire ces messages : le serveur ne voit que du chiffré.
+          (Les réactions par emoji et le lien d'une réponse vers le message cité ne sont pas chiffrés.)
           Pour exclure qu'un serveur malveillant ait substitué des clés, comparez ces empreintes de vive voix.
           <div class="mt-2 text-caption" style="word-break: break-all">
             Vous : {{ e2ee.fingerprint.value ?? '…' }}<br>
@@ -425,6 +484,12 @@ onBeforeUnmount(() => clearTimeout(readTimer))
                   <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
                   <v-icon v-if="r.mine" :icon="mdiCheck" size="13" aria-label="Envoyé" />
                 </span>
+                <div v-if="r.m.reactions?.length" class="zk-reacts" role="group" aria-label="Réactions">
+                  <button
+                    v-for="g in r.m.reactions" :key="g.emoji" type="button" class="zk-react" :class="{ 'is-mine': g.mine }"
+                    :title="reactionTitle(g)" :aria-label="`${g.emoji} ${g.count}${g.mine ? ', votre réaction' : ''}`" :aria-pressed="g.mine" @click="react(r.m, g.emoji)"
+                  >{{ g.emoji }}<span v-if="g.count > 1" class="zk-react__n">{{ g.count }}</span></button>
+                </div>
               </div>
             </div>
           </template>
@@ -468,12 +533,25 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       </v-btn>
     </v-fade-transition>
 
+    <div v-if="reactionError" class="zk-thread__sync" role="alert">{{ reactionError }}</div>
     <div v-if="syncError && online" class="zk-thread__sync" role="status">Synchronisation interrompue, nouvel essai automatique…</div>
 
     <v-menu v-model="menu.open" :target="menu.target" location="bottom end" :close-on-content-click="true">
-      <v-list density="compact" min-width="200" role="menu">
-        <v-list-item v-for="it in menuItems" :key="it.key" :prepend-icon="it.icon" :title="it.label" role="menuitem" @click="it.run()" />
-      </v-list>
+      <v-card class="zk-menu" min-width="220" elevation="8">
+        <div class="zk-menu__emojis" role="group" aria-label="Réagir au message">
+          <button
+            v-for="e in QUICK_REACTIONS" :key="e" type="button" class="zk-menu__emoji" :class="{ 'is-on': myReaction(menu.msg) === e }"
+            :aria-label="`Réagir avec ${e}`" :aria-pressed="myReaction(menu.msg) === e" @click="pickReaction(e)"
+          >{{ e }}</button>
+          <button type="button" class="zk-menu__emoji" aria-label="Plus d'emojis" :aria-expanded="menu.more" @click.stop="menu.more = !menu.more">
+            <v-icon :icon="mdiPlus" size="20" />
+          </button>
+        </div>
+        <ChatEmojiPicker v-if="menu.more" @pick="pickReaction" />
+        <v-list density="compact" role="menu" class="pa-0">
+          <v-list-item v-for="it in menuItems" :key="it.key" :prepend-icon="it.icon" :title="it.label" role="menuitem" @click="it.run()" />
+        </v-list>
+      </v-card>
     </v-menu>
 
     <div v-if="replyBar" class="zk-replybar">
@@ -700,6 +778,23 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.16); border-left-color: rgba(255, 255, 255, 0.8); }
   .zk-msg.is-mine &__who { color: inherit; }
   &__text { font-size: 0.82rem; opacity: 0.85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+}
+.zk-menu {
+  border-radius: 16px; overflow: hidden;
+  &__emojis { display: flex; gap: 2px; padding: 8px 8px 6px; }
+  &__emoji {
+    width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; font-size: 1.35rem; line-height: 1;
+    transition: transform 100ms; &:hover { transform: scale(1.2); background: rgba(var(--v-theme-on-surface), 0.08); }
+    &.is-on { background: rgba(var(--v-theme-primary), 0.18); }
+  }
+}
+.zk-reacts { display: flex; flex-wrap: wrap; gap: 4px; clear: both; padding-top: 6px; }
+.zk-react {
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: 0.86rem; line-height: 1.5;
+  background: rgba(0, 0, 0, 0.1); border: 1px solid transparent; color: inherit;
+  &.is-mine { border-color: rgba(var(--v-theme-primary), 0.7); background: rgba(var(--v-theme-primary), 0.14); }
+  .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.18); &.is-mine { border-color: rgba(255, 255, 255, 0.85); } }
+  &__n { font-size: 0.74rem; font-weight: 600; }
 }
 .zk-replybar {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; background: rgb(var(--v-theme-surface));

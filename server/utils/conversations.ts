@@ -25,5 +25,6 @@ export function toMessage(r: Record<string, any>, mine?: Set<string>) {
     ciphertext: env ? { v: env.v, sender: env.sender, ct: Object.fromEntries(Object.entries(env.ct).filter(([id]) => mine?.has(id))) } : null,
     createdAt: r.created_at as string,
     replyToSeq: r.reply_to_seq == null ? null : Number(r.reply_to_seq),
+    rev: Number(r.rev ?? 0),
   }
 }
