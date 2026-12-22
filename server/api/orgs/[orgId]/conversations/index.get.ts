@@ -22,6 +22,7 @@ export default defineEventHandler(async (event) => {
     id: r.id,
     kind: r.kind,
     title: r.title,
+    e2ee: !!r.e2ee,
     lastSeq: Number(r.last_seq),
     lastReadSeq: Number(r.last_read_seq),
     updatedAt: r.updated_at,
