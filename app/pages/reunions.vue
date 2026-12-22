@@ -307,8 +307,8 @@ function recordings(m: MeetingItem) { recFor.value = m; recDialog.value = true }
           </div>
         </div>
         <div class="zk-meet__cta">
-          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiVideoPlusOutline" :loading="meetings.starting.value" @click="meetings.start()">Réunion instantanée</v-btn>
-          <v-btn color="primary" variant="flat" rounded="pill" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier</v-btn>
+          <v-btn variant="tonal" rounded="lg" :prepend-icon="mdiVideoPlusOutline" :loading="meetings.starting.value" @click="meetings.start()">Réunion instantanée</v-btn>
+          <v-btn color="primary" variant="flat" rounded="lg" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier</v-btn>
         </div>
       </div>
       <ul class="zk-meet__facts" aria-label="Aperçu">
@@ -338,7 +338,7 @@ function recordings(m: MeetingItem) { recFor.value = m; recDialog.value = true }
         <v-icon :icon="mdiKeyboardOutline" size="20" />
         <input v-model="joinCode" type="text" placeholder="abc-defg-hij" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code ou lien de la réunion" :aria-invalid="!!meetings.error.value" @input="meetings.error.value = null">
       </label>
-      <v-btn type="submit" color="primary" variant="flat" rounded="pill" :disabled="!joinCode.trim()" :loading="joining" :append-icon="mdiArrowRight">Rejoindre</v-btn>
+      <v-btn type="submit" color="primary" variant="flat" rounded="lg" :disabled="!joinCode.trim()" :loading="joining" :append-icon="mdiArrowRight">Rejoindre</v-btn>
     </form>
     <p v-if="meetings.error.value" class="zk-meet__joinerr" role="alert">{{ meetings.error.value }}</p>
 
@@ -368,7 +368,7 @@ function recordings(m: MeetingItem) { recFor.value = m; recDialog.value = true }
         <div class="zk-meet__eicon"><v-icon :icon="tab === 'upcoming' ? mdiCalendarBlank : mdiHistory" size="30" /></div>
         <h2 class="zk-meet__etitle">{{ tab === 'upcoming' ? 'Aucune réunion à venir' : 'Aucune réunion passée' }}</h2>
         <p class="zk-meet__etext">{{ tab === 'upcoming' ? 'Planifiez une réunion pour inviter vos collègues et organiser vos prochains échanges.' : 'Vos réunions terminées apparaîtront ici, avec leurs enregistrements.' }}</p>
-        <v-btn v-if="tab === 'upcoming'" color="primary" variant="flat" rounded="pill" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier une réunion</v-btn>
+        <v-btn v-if="tab === 'upcoming'" color="primary" variant="flat" rounded="lg" :prepend-icon="mdiCalendarPlus" @click="plan">Planifier une réunion</v-btn>
       </div>
 
       <p v-else-if="!sections.length" class="zk-meet__none" role="status">Aucune réunion ne correspond à « {{ search }} ».</p>
@@ -423,7 +423,7 @@ function recordings(m: MeetingItem) { recFor.value = m; recDialog.value = true }
           <p v-if="cancelScope === 'series'">Les invités recevront un e-mail d'annulation de la série, et toutes ses réunions à venir disparaîtront de leur agenda.</p>
           <p v-else>Les {{ cancelFor?.invitees.length ?? 0 }} invité(s) recevront un e-mail d'annulation et l'événement disparaîtra de leur agenda.<span v-if="cancelFor?.seriesId"> Les autres réunions de la série restent prévues.</span></p>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn variant="text" rounded="pill" @click="cancelFor = null">Retour</v-btn><v-btn color="error" variant="flat" rounded="pill" :loading="busy === cancelFor?.id" @click="cancel">{{ cancelScope === 'series' ? 'Annuler la série' : 'Annuler la réunion' }}</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn variant="text" rounded="lg" @click="cancelFor = null">Retour</v-btn><v-btn color="error" variant="flat" rounded="lg" :loading="busy === cancelFor?.id" @click="cancel">{{ cancelScope === 'series' ? 'Annuler la série' : 'Annuler la réunion' }}</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
   </div>
@@ -439,15 +439,15 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), 0.1), tran
   &__hero { margin-bottom: 16px; overflow: hidden; border-radius: var(--zk-radius-lg); border: 1px solid $line; background: $halo, rgb(var(--v-theme-surface)); }
   &__head { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: clamp(18px, 3vw, 26px); }
   &__title { display: flex; align-items: center; gap: 16px; min-width: 0; }
-  &__badge { width: 56px; height: 56px; flex: none; display: grid; place-items: center; border-radius: 16px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
+  &__badge { width: 56px; height: 56px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
   &__h1 { font-family: var(--zk-font-display); font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; margin: 0; }
   &__lead { margin: 4px 0 0; font-size: 0.95rem; color: $muted; }
   &__cta { display: flex; flex-wrap: wrap; gap: 8px; }
   &__facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); overflow: hidden; border-top: 1px solid $line; }
   &__fact { display: flex; align-items: center; gap: 14px; padding: 16px 20px; min-width: 0; box-shadow: 1px 0 0 $line, 0 1px 0 $line; }
   &__ficon {
-    width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 14px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
-    &--sm { width: 40px; height: 40px; border-radius: 12px; }
+    width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
+    &--sm { width: 40px; height: 40px; border-radius: var(--zk-radius); }
   }
   &__ftxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25;
     strong { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
@@ -461,7 +461,7 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), 0.1), tran
   }
   &__jtxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; margin-right: auto; strong { font-size: 0.95rem; } span { font-size: 0.8rem; color: $muted; } }
   &__joinfield {
-    flex: 0 1 300px; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 10px; cursor: text;
+    flex: 0 1 300px; min-width: 0; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: var(--zk-radius); cursor: text;
     background: rgba(var(--v-theme-on-surface), 0.035); border: 1px solid $line; color: rgba(var(--v-theme-on-surface), 0.55);
     transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease), background-color 140ms;
     &:focus-within { border-color: rgb(var(--v-theme-primary)); background: rgb(var(--v-theme-surface)); box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.14); }
@@ -473,21 +473,21 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), 0.1), tran
 
   /* ---------- onglets ---------- */
   &__tabs {
-    width: fit-content; max-width: 100%; height: auto !important; margin: 18px 0 22px; padding: 4px; border-radius: 16px; background: rgba(var(--v-theme-on-surface), 0.05);
-    :deep(.v-tab) { min-height: 40px; padding: 0 16px; border-radius: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: $muted; transition: background-color 0.15s, color 0.15s; }
+    width: fit-content; max-width: 100%; height: auto !important; margin: 18px 0 22px; padding: 4px; border-radius: var(--zk-radius); background: rgba(var(--v-theme-on-surface), 0.05);
+    :deep(.v-tab) { min-height: 40px; padding: 0 16px; border-radius: var(--zk-radius); text-transform: none; letter-spacing: 0; font-weight: 500; color: $muted; transition: background-color 0.15s, color 0.15s; }
     :deep(.v-tab:hover) { color: rgb(var(--v-theme-on-surface)); }
     :deep(.v-tab--selected) { background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-primary)); font-weight: 600; box-shadow: var(--zk-shadow-1); }
     :deep(.v-tab__overlay), :deep(.v-ripple__container) { display: none; }
   }
-  &__count { margin-left: 8px; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; font-size: 0.7rem; font-weight: 700; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
+  &__count { margin-left: 8px; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--zk-radius); font-size: 0.7rem; font-weight: 700; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
 
   /* ---------- liste ---------- */
   &__search {
-    display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; margin-bottom: 18px; border-radius: 10px; max-width: 480px;
+    display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; margin-bottom: 18px; border-radius: var(--zk-radius); max-width: 480px;
     background: rgb(var(--v-theme-surface)); border: 1px solid $line; color: rgba(var(--v-theme-on-surface), 0.55);
     &:focus-within { border-color: rgb(var(--v-theme-primary)); box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.14); }
     input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: rgb(var(--v-theme-on-surface)); font: inherit; font-size: 0.9rem; }
-    button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.08); } }
+    button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--zk-radius); &:hover { background: rgba(var(--v-theme-on-surface), 0.08); } }
   }
   &__skel { display: grid; gap: 10px; }
   &__none { text-align: center; padding: 32px 0; color: $muted; }
@@ -495,13 +495,13 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), 0.1), tran
   &__gh {
     display: flex; align-items: center; gap: 10px; margin: 0 2px; font-family: inherit; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: rgb(var(--v-theme-primary));
     &::after { content: ''; order: 1; flex: 1; height: 1px; background: $line; }
-    span { order: 2; padding: 1px 9px; border-radius: 999px; font-size: 0.72rem; letter-spacing: 0; background: rgba(var(--v-theme-primary), 0.1); }
+    span { order: 2; padding: 1px 9px; border-radius: var(--zk-radius); font-size: 0.72rem; letter-spacing: 0; background: rgba(var(--v-theme-primary), 0.1); }
   }
   &__desc { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.75; white-space: pre-line; }
 
   /* ---------- état vide ---------- */
   &__empty { text-align: center; padding: 48px 24px; border-radius: var(--zk-radius-lg); border: 1px dashed rgba(var(--v-theme-primary), 0.35); background: $halo, rgba(var(--v-theme-primary), 0.03); }
-  &__eicon { width: 64px; height: 64px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 20px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
+  &__eicon { width: 64px; height: 64px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.12); }
   &__etitle { margin: 0; font-size: 1.15rem; font-weight: 600; }
   &__etext { max-width: 400px; margin: 6px auto 18px; color: $muted; }
 
@@ -513,13 +513,13 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), 0.1), tran
     :deep(.v-card-subtitle) { padding: 0 24px 6px; opacity: 0.7; }
     :deep(.v-card-text) { padding: 12px 24px 16px; }
     :deep(.v-card-actions) { padding: 0 24px 20px !important; }
-    :deep(.v-btn) { border-radius: 999px; }
+    :deep(.v-btn) { border-radius: var(--zk-radius); }
   }
 }
 @media (max-width: 720px) {
   .zk-meet__join { flex-wrap: wrap; > .zk-meet__jtxt { flex: 1 1 calc(100% - 60px); } .zk-meet__joinfield { flex: 1 1 200px; } }
   .zk-meet__fact { padding: 14px; gap: 10px; }
-  .zk-meet__ficon { width: 38px; height: 38px; border-radius: 12px; }
+  .zk-meet__ficon { width: 38px; height: 38px; border-radius: var(--zk-radius); }
 }
 @media (max-width: 599px) {
   .zk-meet__cta { width: 100%; > .v-btn { flex: 1 1 auto; } }

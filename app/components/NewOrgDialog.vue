@@ -59,7 +59,7 @@ async function submit() {
 .zk-dialog-icon {
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--zk-radius);
   display: grid;
   place-items: center;
   color: rgb(var(--v-theme-primary));

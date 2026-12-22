@@ -186,12 +186,12 @@ watch(() => route.query.nouveau, (v) => {
   &__sub { margin: 2px 0 0; font-size: 0.78rem; color: rgba(var(--v-theme-on-surface), 0.55); }
   &__search { padding: 0 16px 10px; }
   &__field {
-    display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px 0 12px; border-radius: 12px; cursor: text;
+    display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px 0 12px; border-radius: var(--zk-radius); cursor: text;
     background: rgb(var(--v-theme-background)); border: 1px solid rgba(var(--v-border-color), 0.14); color: rgba(var(--v-theme-on-surface), 0.55);
     transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease);
     &:focus-within { border-color: rgb(var(--v-theme-primary)); box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.14); background: rgb(var(--v-theme-surface)); }
     input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: rgb(var(--v-theme-on-surface)); font: inherit; font-size: 0.9rem; &::placeholder { color: rgba(var(--v-theme-on-surface), 0.45); } &::-webkit-search-cancel-button { display: none; } }
-    button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.08); } }
+    button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--zk-radius); &:hover { background: rgba(var(--v-theme-on-surface), 0.08); } }
   }
   &__filters {
     display: flex;
@@ -223,7 +223,7 @@ watch(() => route.query.nouveau, (v) => {
   gap: 12px;
   align-items: center;
   padding: 10px 12px;
-  border-radius: 14px;
+  border-radius: var(--zk-radius);
   text-decoration: none;
   color: inherit;
   transition: background-color 140ms var(--zk-ease);
@@ -277,7 +277,7 @@ watch(() => route.query.nouveau, (v) => {
     min-width: 20px;
     height: 20px;
     padding: 0 6px;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     font-size: 0.7rem;
     font-weight: 700;
     display: grid;
@@ -296,7 +296,7 @@ watch(() => route.query.nouveau, (v) => {
   gap: 6px;
   height: 30px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--zk-radius);
   font-size: 0.8rem;
   font-weight: 550;
   color: rgba(var(--v-theme-on-surface), 0.7);
@@ -308,7 +308,7 @@ watch(() => route.query.nouveau, (v) => {
     min-width: 18px;
     height: 18px;
     padding: 0 5px;
-    border-radius: 9px;
+    border-radius: var(--zk-radius);
     display: grid;
     place-items: center;
     font-size: 0.68rem;

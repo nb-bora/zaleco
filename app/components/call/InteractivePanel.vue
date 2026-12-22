@@ -124,7 +124,7 @@ const canHide = (q: QuestionState) => props.host || q.mine
 .zk-act__options { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
 .zk-opt {
   position: relative; overflow: hidden; width: 100%; display: flex; justify-content: space-between; gap: 8px;
-  padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(var(--v-theme-on-surface), 0.2); background: transparent; color: inherit; text-align: left; cursor: pointer;
+  padding: 10px 12px; border-radius: var(--zk-radius); border: 1px solid rgba(var(--v-theme-on-surface), 0.2); background: transparent; color: inherit; text-align: left; cursor: pointer;
   &:disabled { cursor: default; }
   &.is-mine { border-color: rgb(var(--v-theme-primary)); }
   &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
@@ -135,7 +135,7 @@ const canHide = (q: QuestionState) => props.host || q.mine
 .zk-act__form { margin-top: 8px; }
 .zk-act__qs { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; li { display: flex; gap: 10px; align-items: flex-start; &.is-answered { opacity: .6; } } }
 .zk-vote {
-  display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; padding: 6px 4px; border-radius: 10px;
+  display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; padding: 6px 4px; border-radius: var(--zk-radius);
   border: 1px solid rgba(var(--v-theme-on-surface), 0.2); background: transparent; color: inherit; cursor: pointer;
   &[aria-pressed='true'] { border-color: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-primary)); }
   &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }

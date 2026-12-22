@@ -331,7 +331,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
   margin: 28px 0 0;
   padding: 0;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 14px;
+  border-radius: var(--zk-radius);
   overflow: hidden;
   background: rgb(var(--v-theme-surface));
 
@@ -368,7 +368,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
   &__plus {
     width: 40px;
     height: 40px;
-    border-radius: 50%;
+    border-radius: var(--zk-radius);
     display: grid;
     place-items: center;
     color: rgb(var(--v-theme-primary));
@@ -383,7 +383,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
   max-width: 100%;
   margin: 14px 0 28px;
   padding: 4px 12px 4px 4px;
-  border-radius: 999px;
+  border-radius: var(--zk-radius);
   border: 1px solid rgba(var(--v-border-color), 0.16);
   background: rgb(var(--v-theme-surface));
   transition: border-color 140ms var(--zk-ease), background-color 140ms;
@@ -414,7 +414,7 @@ const signupLink = computed(() => ({ path: '/inscription', query: { ...(email.va
   margin-bottom: 20px;
   display: grid;
   place-items: center;
-  border-radius: 16px;
+  border-radius: var(--zk-radius);
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.1);
 }

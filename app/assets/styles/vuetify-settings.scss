@@ -2,7 +2,7 @@
 @use 'vuetify/settings' with (
   $body-font-family: ('Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif),
   $heading-font-family: ('Sora Variable', 'Sora', 'Inter Variable', system-ui, sans-serif),
-  $border-radius-root: 10px,
+  $border-radius-root: 4px, // échelle Vuetify : « lg » = 2 × 4 px = 0,5 rem (le rayon unique de l'interface)
   $button-text-transform: none,
   $button-text-letter-spacing: 0,
   $button-font-weight: 600,

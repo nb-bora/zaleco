@@ -102,10 +102,10 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
 
     <div class="zk-mc__side">
       <template v-if="canAct">
-        <v-btn v-if="joinable" color="primary" variant="flat" rounded="pill" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${m.code}`">{{ m.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
-        <v-btn v-else variant="tonal" rounded="pill" :to="`/appel/${orgId}/${m.code}`">Salle d'attente</v-btn>
+        <v-btn v-if="joinable" color="primary" variant="flat" rounded="lg" :prepend-icon="mdiVideoOutline" :to="`/appel/${orgId}/${m.code}`">{{ m.mine ? 'Démarrer' : 'Rejoindre' }}</v-btn>
+        <v-btn v-else variant="tonal" rounded="lg" :to="`/appel/${orgId}/${m.code}`">Salle d'attente</v-btn>
       </template>
-      <v-btn v-if="m.recordings" variant="tonal" rounded="pill" :prepend-icon="mdiRecordCircleOutline" @click="emit('recordings')">{{ m.recordings }} enreg.</v-btn>
+      <v-btn v-if="m.recordings" variant="tonal" rounded="lg" :prepend-icon="mdiRecordCircleOutline" @click="emit('recordings')">{{ m.recordings }} enreg.</v-btn>
       <v-menu location="bottom end">
         <template #activator="{ props: mp }"><v-btn v-bind="mp" :icon="mdiDotsVertical" variant="text" size="small" aria-label="Actions de la réunion" /></template>
         <v-list density="compact" min-width="220">
@@ -136,7 +136,7 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
   &.is-cancelled { .zk-mc__title { text-decoration: line-through; color: rgba(var(--v-theme-on-surface), 0.55); } }
 
   &__icon {
-    flex: none; width: 60px; padding: 8px 0 9px; display: grid; justify-items: center; align-content: center; gap: 1px; border-radius: 16px; line-height: 1.1;
+    flex: none; width: 60px; padding: 8px 0 9px; display: grid; justify-items: center; align-content: center; gap: 1px; border-radius: var(--zk-radius); line-height: 1.1;
     .is-mine & { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
     .is-other & { color: rgb(var(--v-theme-info)); background: rgba(var(--v-theme-info), 0.1); }
     .is-neutral & { color: rgba(var(--v-theme-on-surface), 0.55); background: rgba(var(--v-theme-on-surface), 0.06); }
@@ -153,7 +153,7 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
     &:hover { text-decoration: underline; text-underline-offset: 3px; }
   }
   &__badge {
-    flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 600;
+    flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--zk-radius); font-size: 0.74rem; font-weight: 600;
     &.is-soon { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
     &.is-live { color: rgb(var(--v-theme-on-primary)); background: rgb(var(--v-theme-primary)); .zk-mc__dot { background: currentcolor; animation: zk-pulse 1.6s ease-in-out infinite; } }
     &.is-done { color: rgba(var(--v-theme-on-surface), 0.62); background: rgba(var(--v-theme-on-surface), 0.07); }
@@ -168,7 +168,7 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
   &__rel { font-weight: 600; color: rgb(var(--v-theme-primary)); }
   &__people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; font-size: 0.8rem; color: rgba(var(--v-theme-on-surface), 0.6); }
   &__stack { display: inline-flex; :deep(.v-avatar), :deep(.zk-avatar) { box-shadow: 0 0 0 2px rgb(var(--v-theme-surface)); } > * + * { margin-left: -6px; } }
-  &__more { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; font-size: 0.68rem; font-weight: 600; background: rgba(var(--v-theme-on-surface), 0.08); box-shadow: 0 0 0 2px rgb(var(--v-theme-surface)); }
+  &__more { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border-radius: var(--zk-radius); font-size: 0.68rem; font-weight: 600; background: rgba(var(--v-theme-on-surface), 0.08); box-shadow: 0 0 0 2px rgb(var(--v-theme-surface)); }
   &__chip {
     display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 7px; font-size: 0.74rem; background: rgba(var(--v-theme-on-surface), 0.05); color: rgba(var(--v-theme-on-surface), 0.75);
     em { font-style: normal; font-weight: 600; &.is-accepted { color: rgb(var(--v-theme-success)); } &.is-pending { color: rgb(var(--v-theme-warning)); } &.is-declined { color: rgb(var(--v-theme-error)); } }
@@ -177,7 +177,7 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
     margin-top: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     span { font-size: 0.8rem; color: rgba(var(--v-theme-on-surface), 0.62); margin-right: 4px; }
     button {
-      border: 1px solid rgba(var(--v-border-color), 0.22); background: transparent; border-radius: 999px; padding: 3px 12px; font-size: 0.8rem; cursor: pointer; color: inherit;
+      border: 1px solid rgba(var(--v-border-color), 0.22); background: transparent; border-radius: var(--zk-radius); padding: 3px 12px; font-size: 0.8rem; cursor: pointer; color: inherit;
       transition: background-color 120ms var(--zk-ease);
       &:hover:not(:disabled) { background: rgba(var(--v-theme-primary), 0.08); }
       &.on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); border-color: transparent; }
@@ -187,7 +187,7 @@ const canAct = computed(() => props.mode === 'upcoming' && !props.m.cancelledAt)
 
   @media (max-width: 720px) {
     flex-wrap: wrap; gap: 12px; padding: 14px;
-    &__icon { width: 52px; border-radius: 14px; }
+    &__icon { width: 52px; border-radius: var(--zk-radius); }
     &__main { flex-basis: calc(100% - 68px); }
     &__side { flex-basis: 100%; justify-content: flex-end; align-self: stretch; > .v-btn:first-child { flex: 1 1 auto; } }
   }

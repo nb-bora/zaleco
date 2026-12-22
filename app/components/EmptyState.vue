@@ -27,7 +27,7 @@ defineProps<{ icon: string, title: string, text?: string, tone?: 'neutral' | 'er
     margin: 0 auto 16px;
     display: grid;
     place-items: center;
-    border-radius: 20px;
+    border-radius: var(--zk-radius);
     color: rgb(var(--v-theme-primary));
     background: rgba(var(--v-theme-primary), 0.1);
   }

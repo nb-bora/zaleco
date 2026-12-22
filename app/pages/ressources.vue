@@ -383,10 +383,10 @@ watch([tab, currentDialog], syncUrl)
           </div>
         </div>
         <div v-if="admin" class="zk-res__cta">
-          <v-btn color="primary" rounded="pill" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
+          <v-btn color="primary" rounded="lg" :prepend-icon="mdiPlus" :disabled="!buildings.length" data-test="add-resource" @click="openResource()">Ajouter une ressource</v-btn>
           <v-menu location="bottom end">
             <template #activator="{ props: mp }">
-              <v-btn v-bind="mp" variant="outlined" rounded="pill" :icon="mdiDotsVertical" aria-label="Importer ou exporter" />
+              <v-btn v-bind="mp" variant="outlined" rounded="lg" :icon="mdiDotsVertical" aria-label="Importer ou exporter" />
             </template>
             <v-list density="comfortable" min-width="220">
               <v-list-item :prepend-icon="mdiUpload" title="Importer un CSV" @click="pickFile('resources')" />
@@ -483,9 +483,9 @@ watch([tab, currentDialog], syncUrl)
         </svg>
         <h2 class="zk-res__empty-title">{{ filtersActive ? 'Aucun résultat' : 'Aucune ressource' }}</h2>
         <p class="zk-res__empty-text">{{ filtersActive ? 'Aucune ressource ne correspond à ces critères.' : buildings.length ? 'Ajoutez vos salles et équipements pour les rendre réservables.' : 'Créez un bâtiment, puis ajoutez vos salles.' }}</p>
-        <v-btn v-if="filtersActive" variant="tonal" rounded="pill" :prepend-icon="mdiFilterRemoveOutline" @click="resetFilters">Réinitialiser les filtres</v-btn>
-        <v-btn v-else-if="admin && buildings.length" color="primary" rounded="pill" :prepend-icon="mdiPlus" @click="openResource()">Ajouter une ressource</v-btn>
-        <v-btn v-else-if="admin" color="primary" rounded="pill" :prepend-icon="mdiDomain" @click="tab = 'buildings'; openBuilding()">Créer un bâtiment</v-btn>
+        <v-btn v-if="filtersActive" variant="tonal" rounded="lg" :prepend-icon="mdiFilterRemoveOutline" @click="resetFilters">Réinitialiser les filtres</v-btn>
+        <v-btn v-else-if="admin && buildings.length" color="primary" rounded="lg" :prepend-icon="mdiPlus" @click="openResource()">Ajouter une ressource</v-btn>
+        <v-btn v-else-if="admin" color="primary" rounded="lg" :prepend-icon="mdiDomain" @click="tab = 'buildings'; openBuilding()">Créer un bâtiment</v-btn>
       </div>
 
       <template v-else>
@@ -518,7 +518,7 @@ watch([tab, currentDialog], syncUrl)
               </ul>
               <p v-if="r.managers.length" class="zk-room__managers"><v-icon :icon="mdiAccountCheckOutline" size="14" /> {{ r.managers.map(m => m.displayName).join(', ') }}</p>
               <footer class="zk-room__foot">
-                <v-btn size="small" variant="tonal" color="primary" rounded="pill" :prepend-icon="mdiCalendarMonthOutline" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)">Planning</v-btn>
+                <v-btn size="small" variant="tonal" color="primary" rounded="lg" :prepend-icon="mdiCalendarMonthOutline" :aria-label="`Planning de ${r.name}`" @click="openPlanning(r)">Planning</v-btn>
                 <v-menu v-if="admin" location="bottom end">
                   <template #activator="{ props: mp }"><v-btn v-bind="mp" :icon="mdiDotsVertical" size="small" variant="text" :aria-label="`Actions pour ${r.name}`" data-test="resource-menu" /></template>
                   <v-list density="compact" min-width="210">
@@ -563,16 +563,16 @@ watch([tab, currentDialog], syncUrl)
       <div class="zk-sect">
         <div class="zk-sect__txt"><h2 class="zk-sect__title">Bâtiments</h2><p class="zk-sect__sub">Un bâtiment regroupe des étages et des salles.</p></div>
         <div v-if="admin" class="zk-sect__acts">
-          <v-btn color="primary" rounded="pill" :prepend-icon="mdiPlus" data-test="add-building" @click="openBuilding()">Ajouter un bâtiment</v-btn>
-          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiUpload" @click="pickFile('buildings')">Importer un CSV</v-btn>
-          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiDownload" :href="exportUrl('buildings')" download>Exporter</v-btn>
+          <v-btn color="primary" rounded="lg" :prepend-icon="mdiPlus" data-test="add-building" @click="openBuilding()">Ajouter un bâtiment</v-btn>
+          <v-btn variant="tonal" rounded="lg" :prepend-icon="mdiUpload" @click="pickFile('buildings')">Importer un CSV</v-btn>
+          <v-btn variant="tonal" rounded="lg" :prepend-icon="mdiDownload" :href="exportUrl('buildings')" download>Exporter</v-btn>
         </div>
       </div>
       <div v-if="!loading && !buildings.length" class="zk-res__empty zk-res__empty--sm">
         <div class="zk-res__eicon"><v-icon :icon="mdiDomain" size="30" /></div>
         <h3 class="zk-res__empty-title">Aucun bâtiment</h3>
         <p class="zk-res__empty-text">Un bâtiment regroupe des étages et des salles.</p>
-        <v-btn v-if="admin" color="primary" rounded="pill" :prepend-icon="mdiPlus" @click="openBuilding()">Ajouter un bâtiment</v-btn>
+        <v-btn v-if="admin" color="primary" rounded="lg" :prepend-icon="mdiPlus" @click="openBuilding()">Ajouter un bâtiment</v-btn>
       </div>
       <div v-else-if="buildings.length" class="zk-res__grid">
         <article v-for="b in buildings" :key="b.id" class="zk-item" data-test="building-row">
@@ -605,14 +605,14 @@ watch([tab, currentDialog], syncUrl)
         <div class="zk-sect__txt"><h2 class="zk-sect__title">Équipements</h2><p class="zk-sect__sub">Ce qui équipe vos salles : écran, visioconférence, accessibilité…</p></div>
         <div v-if="admin" class="zk-sect__acts">
           <span class="zk-sect__quota zk-tabular" :title="`Limite : ${RESOURCE_LIMITS.features} équipements`">{{ features.length }} / {{ RESOURCE_LIMITS.features }}</span>
-          <v-btn color="primary" rounded="pill" :prepend-icon="mdiPlus" data-test="add-feature" @click="openFeature()">Ajouter un équipement</v-btn>
+          <v-btn color="primary" rounded="lg" :prepend-icon="mdiPlus" data-test="add-feature" @click="openFeature()">Ajouter un équipement</v-btn>
         </div>
       </div>
       <div v-if="!loading && !features.length" class="zk-res__empty zk-res__empty--sm">
         <div class="zk-res__eicon"><v-icon :icon="mdiToolboxOutline" size="30" /></div>
         <h3 class="zk-res__empty-title">Aucun équipement</h3>
         <p class="zk-res__empty-text">Tableau blanc, écran, visioconférence, accessibilité…</p>
-        <v-btn v-if="admin" color="primary" rounded="pill" :prepend-icon="mdiPlus" @click="openFeature()">Ajouter un équipement</v-btn>
+        <v-btn v-if="admin" color="primary" rounded="lg" :prepend-icon="mdiPlus" @click="openFeature()">Ajouter un équipement</v-btn>
       </div>
       <div v-else-if="features.length" class="zk-res__grid">
         <article v-for="x in features" :key="x.id" class="zk-item zk-item--compact" data-test="feature-row">
@@ -641,7 +641,7 @@ watch([tab, currentDialog], syncUrl)
         <div class="zk-sect__acts">
           <v-text-field v-model="range.from" type="date" label="Du" density="compact" hide-details variant="outlined" rounded="lg" class="zk-sect__date" />
           <v-text-field v-model="range.to" type="date" label="Au (inclus)" density="compact" hide-details variant="outlined" rounded="lg" class="zk-sect__date" />
-          <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiDownload" :href="insightsCsvUrl" download data-test="insights-csv">Exporter en CSV</v-btn>
+          <v-btn variant="tonal" rounded="lg" :prepend-icon="mdiDownload" :href="insightsCsvUrl" download data-test="insights-csv">Exporter en CSV</v-btn>
         </div>
       </div>
       <v-progress-linear v-if="insLoading" indeterminate rounded class="mb-3" />
@@ -696,9 +696,9 @@ watch([tab, currentDialog], syncUrl)
             </p>
           </div>
           <div class="zk-req__acts">
-            <v-btn size="small" variant="flat" color="success" rounded="pill" :prepend-icon="mdiCheck" :disabled="p.conflict" :loading="decisionBusy === p.id" data-test="accept" @click="decide(p, 'accept')">Accepter</v-btn>
-            <v-btn v-if="p.seriesId" size="small" variant="tonal" rounded="pill" :loading="decisionBusy === p.id" @click="decide(p, 'accept', 'series')">Toute la série</v-btn>
-            <v-btn size="small" variant="outlined" color="error" rounded="pill" :prepend-icon="mdiClose" :loading="decisionBusy === p.id" data-test="decline" @click="decide(p, 'decline')">Refuser</v-btn>
+            <v-btn size="small" variant="flat" color="success" rounded="lg" :prepend-icon="mdiCheck" :disabled="p.conflict" :loading="decisionBusy === p.id" data-test="accept" @click="decide(p, 'accept')">Accepter</v-btn>
+            <v-btn v-if="p.seriesId" size="small" variant="tonal" rounded="lg" :loading="decisionBusy === p.id" @click="decide(p, 'accept', 'series')">Toute la série</v-btn>
+            <v-btn size="small" variant="outlined" color="error" rounded="lg" :prepend-icon="mdiClose" :loading="decisionBusy === p.id" data-test="decline" @click="decide(p, 'decline')">Refuser</v-btn>
           </div>
         </article>
       </div>
@@ -728,7 +728,7 @@ watch([tab, currentDialog], syncUrl)
           <p class="text-subtitle-2 mt-3 mb-1">Libération automatique</p>
           <v-switch v-model="sForm.exemptRelease" label="Ne jamais libérer cette ressource automatiquement" density="compact" hide-details color="primary" />
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="sDlg = null">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="sBusy" data-test="save-settings" @click="saveSettings">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="sDlg = null">Annuler</v-btn><v-btn rounded="lg" color="primary" variant="flat" :loading="sBusy" data-test="save-settings" @click="saveSettings">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -748,7 +748,7 @@ watch([tab, currentDialog], syncUrl)
             </li>
           </ul>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="pDlg = null">Fermer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="pDlg = null">Fermer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -783,7 +783,7 @@ watch([tab, currentDialog], syncUrl)
             </div>
           </v-defaults-provider>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="rDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="rBusy" data-test="save-resource" @click="saveResource">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="rDlg = false">Annuler</v-btn><v-btn rounded="lg" color="primary" variant="flat" :loading="rBusy" data-test="save-resource" @click="saveResource">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -804,7 +804,7 @@ watch([tab, currentDialog], syncUrl)
               <p class="zk-form__sec">Adresse</p>
               <v-text-field v-for="(_, i) in bForm.addressLines" :prepend-inner-icon="mdiMapMarkerOutline" :key="i" v-model="bForm.addressLines[i]" :label="`Adresse, ligne ${i + 1}`" maxlength="80" counter="80" />
               <div v-if="bForm.addressLines.length < RESOURCE_LIMITS.addressLines" class="zk-form__more">
-                <v-btn size="small" variant="tonal" rounded="pill" :prepend-icon="mdiPlus" @click="bForm.addressLines.push('')">Ajouter une ligne</v-btn>
+                <v-btn size="small" variant="tonal" rounded="lg" :prepend-icon="mdiPlus" @click="bForm.addressLines.push('')">Ajouter une ligne</v-btn>
               </div>
               <div class="zk-form__row">
                 <v-text-field v-model="bForm.sublocality" :prepend-inner-icon="mdiMapMarkerOutline" label="Quartier" />
@@ -826,7 +826,7 @@ watch([tab, currentDialog], syncUrl)
             </div>
           </v-defaults-provider>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="bDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="bBusy" data-test="save-building" @click="saveBuilding">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="bDlg = false">Annuler</v-btn><v-btn rounded="lg" color="primary" variant="flat" :loading="bBusy" data-test="save-building" @click="saveBuilding">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -843,7 +843,7 @@ watch([tab, currentDialog], syncUrl)
             </div>
           </v-defaults-provider>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="fDlg = false">Annuler</v-btn><v-btn rounded="pill" color="primary" variant="flat" :loading="fBusy" data-test="save-feature" @click="saveFeature">Enregistrer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="fDlg = false">Annuler</v-btn><v-btn rounded="lg" color="primary" variant="flat" :loading="fBusy" data-test="save-feature" @click="saveFeature">Enregistrer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -852,7 +852,7 @@ watch([tab, currentDialog], syncUrl)
       <v-card v-if="del" class="zk-dlg">
         <v-card-title class="zk-dlg__title"><span class="zk-dlg__icon zk-dlg__icon--err" aria-hidden="true"><v-icon :icon="mdiTrashCanOutline" size="22" /></span><span>Supprimer « {{ del.label }} » ?</span></v-card-title>
         <v-card-text>{{ del.warn }}</v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="del = null">Annuler</v-btn><v-btn rounded="pill" color="error" variant="flat" :loading="delBusy" data-test="confirm-delete" @click="confirmDelete">Supprimer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="del = null">Annuler</v-btn><v-btn rounded="lg" color="error" variant="flat" :loading="delBusy" data-test="confirm-delete" @click="confirmDelete">Supprimer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -869,7 +869,7 @@ watch([tab, currentDialog], syncUrl)
             <ul class="pl-4"><li v-for="(i, k) in impIssues" :key="k">ligne {{ i.line }}{{ i.field ? ` · ${i.field}` : '' }} — {{ i.message }}</li></ul>
           </v-alert>
         </v-card-text>
-        <v-card-actions><v-spacer /><v-btn rounded="pill" @click="imp = null">{{ impOk ? 'Fermer' : 'Annuler' }}</v-btn><v-btn rounded="pill" v-if="!impOk" color="primary" variant="flat" :loading="impBusy" data-test="run-import" @click="runImport">Importer</v-btn></v-card-actions>
+        <v-card-actions><v-spacer /><v-btn rounded="lg" @click="imp = null">{{ impOk ? 'Fermer' : 'Annuler' }}</v-btn><v-btn rounded="lg" v-if="!impOk" color="primary" variant="flat" :loading="impBusy" data-test="run-import" @click="runImport">Importer</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
 
@@ -894,13 +894,13 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
   /* ---------- carte héro + faits ---------- */
   &__hero {
-    margin-bottom: 20px; overflow: hidden; border-radius: var(--zk-radius-lg, 18px);
+    margin-bottom: 20px; overflow: hidden; border-radius: var(--zk-radius-lg, var(--zk-radius));
     border: 1px solid $line; background: $halo, rgb(var(--v-theme-surface));
   }
   &__head { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: clamp(18px, 3vw, 28px); }
   &__title { display: flex; align-items: center; gap: 16px; min-width: 0; }
   &__badge {
-    width: 56px; height: 56px; flex: none; display: grid; place-items: center; border-radius: 16px;
+    width: 56px; height: 56px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius);
     color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
   }
   &__h1 { font-family: var(--zk-font-display, inherit); font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
@@ -909,7 +909,7 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
   &__facts, &__kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px; background: $line; }
   &__facts { border-top: 1px solid $line; }
-  &__kpis { margin-bottom: 16px; border: 1px solid $line; border-radius: var(--zk-radius-lg, 18px); overflow: hidden; }
+  &__kpis { margin-bottom: 16px; border: 1px solid $line; border-radius: var(--zk-radius-lg, var(--zk-radius)); overflow: hidden; }
   &__fact, &__kpi { display: flex; align-items: center; gap: 14px; padding: 16px 20px; background: rgb(var(--v-theme-surface)); min-width: 0; }
   &__factin {
     display: flex; align-items: center; gap: 14px; width: 100%; margin: -16px -20px; padding: 16px 20px; font: inherit; color: inherit; text-align: left; background: none; border: 0;
@@ -917,10 +917,10 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
   }
   &__fact--pend { padding: 0; overflow: hidden; > .zk-res__factin { margin: 0; } }
   &__ficon {
-    width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 14px;
+    width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius);
     color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1);
     &--warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
-    &--sm { width: 38px; height: 38px; border-radius: 12px; }
+    &--sm { width: 38px; height: 38px; border-radius: var(--zk-radius); }
   }
   &__ftxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25;
     strong { font-size: 1.35rem; font-weight: 700; letter-spacing: -.01em; }
@@ -930,8 +930,8 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
   /* ---------- onglets ---------- */
   &__tabs {
-    width: fit-content; max-width: 100%; height: auto !important; margin-bottom: 22px; padding: 4px; border-radius: 16px; background: rgba(var(--v-theme-on-surface), .05);
-    :deep(.v-tab) { min-height: 40px; padding: 0 16px; border-radius: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: $muted; transition: background-color .15s, color .15s; }
+    width: fit-content; max-width: 100%; height: auto !important; margin-bottom: 22px; padding: 4px; border-radius: var(--zk-radius); background: rgba(var(--v-theme-on-surface), .05);
+    :deep(.v-tab) { min-height: 40px; padding: 0 16px; border-radius: var(--zk-radius); text-transform: none; letter-spacing: 0; font-weight: 500; color: $muted; transition: background-color .15s, color .15s; }
     :deep(.v-tab:hover) { color: rgb(var(--v-theme-on-surface)); }
     :deep(.v-tab--selected) { background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-primary)); font-weight: 600; box-shadow: var(--zk-shadow-1); }
     :deep(.v-tab__overlay), :deep(.v-ripple__container) { display: none; }
@@ -939,7 +939,7 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
   /* ---------- automatisations ---------- */
   &__auto {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; padding: 14px 20px; margin-bottom: 16px; border-radius: var(--zk-radius-lg, 18px) !important;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; padding: 14px 20px; margin-bottom: 16px; border-radius: var(--zk-radius-lg, var(--zk-radius)) !important;
     border: 1px solid $line; background: $halo, rgb(var(--v-theme-surface));
   }
   &__auto-head { display: flex; align-items: center; gap: 12px; }
@@ -949,7 +949,7 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
   /* ---------- barre de filtres ---------- */
   &__toolbar {
-    position: sticky; top: 8px; z-index: 5; margin: 0 0 18px; padding: 12px; border-radius: var(--zk-radius-lg, 18px);
+    position: sticky; top: 8px; z-index: 5; margin: 0 0 18px; padding: 12px; border-radius: var(--zk-radius-lg, var(--zk-radius));
     background: rgb(var(--v-theme-surface)); border: 1px solid $line; box-shadow: var(--zk-shadow-1);
   }
   &__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -966,23 +966,23 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
     display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: rgb(var(--v-theme-primary));
     &::after { content: ''; order: 9; flex: 1; height: 1px; background: $line; }
   }
-  &__gicon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 9px; background: rgba(var(--v-theme-primary), .12); }
+  &__gicon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius); background: rgba(var(--v-theme-primary), .12); }
   &__gplace { display: inline-flex; align-items: center; gap: 2px; font-weight: 500; font-size: .8rem; letter-spacing: 0; text-transform: none; color: $muted; }
-  &__gcount { order: 10; min-width: 26px; padding: 1px 9px; text-align: center; border-radius: 999px; font-size: .75rem; letter-spacing: 0; background: rgba(var(--v-theme-primary), .1); }
+  &__gcount { order: 10; min-width: 26px; padding: 1px 9px; text-align: center; border-radius: var(--zk-radius); font-size: .75rem; letter-spacing: 0; background: rgba(var(--v-theme-primary), .1); }
 
   &__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
 
   /* ---------- états vides ---------- */
-  &__empty { text-align: center; padding: 48px 24px; border-radius: var(--zk-radius-lg, 18px); border: 1px dashed rgba(var(--v-theme-primary), .35); background: $halo, rgba(var(--v-theme-primary), .03);
+  &__empty { text-align: center; padding: 48px 24px; border-radius: var(--zk-radius-lg, var(--zk-radius)); border: 1px dashed rgba(var(--v-theme-primary), .35); background: $halo, rgba(var(--v-theme-primary), .03);
     &--sm { padding: 40px 24px; } }
-  &__eicon { width: 64px; height: 64px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 20px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
+  &__eicon { width: 64px; height: 64px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
   &__art { display: block; width: 180px; max-width: 70%; height: auto; margin: 0 auto 8px; }
   &__empty-title { font-size: 1.15rem; font-weight: 600; margin: 0; }
   &__empty-text { max-width: 380px; margin: 6px auto 18px; color: $muted; }
 
   /* ---------- tableaux ---------- */
   &__table {
-    border-radius: var(--zk-radius-lg, 18px); overflow: hidden; border: 1px solid $line; background: rgb(var(--v-theme-surface));
+    border-radius: var(--zk-radius-lg, var(--zk-radius)); overflow: hidden; border: 1px solid $line; background: rgb(var(--v-theme-surface));
     :deep(th) { font-size: .72rem !important; text-transform: uppercase; letter-spacing: .05em; color: $muted !important; background: rgba(var(--v-theme-on-surface), .03); white-space: nowrap; }
     :deep(tbody tr) { transition: background-color .12s; }
     :deep(tbody tr:hover) { background: rgba(var(--v-theme-primary), .04); }
@@ -1012,19 +1012,19 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
   &__title { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: -.005em; }
   &__sub { margin: 2px 0 0; font-size: .88rem; color: $muted; max-width: 560px; }
   &__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  &__quota { padding: 4px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; color: $muted; background: rgba(var(--v-theme-on-surface), .06); }
+  &__quota { padding: 4px 12px; border-radius: var(--zk-radius); font-size: .8rem; font-weight: 600; color: $muted; background: rgba(var(--v-theme-on-surface), .06); }
   &__date { width: 160px; flex: none; }
 }
 
 /* cartes bâtiment / équipement */
 .zk-item {
-  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--zk-radius-lg, 18px); overflow: hidden;
+  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--zk-radius-lg, var(--zk-radius)); overflow: hidden;
   background: $halo, rgb(var(--v-theme-surface)); border: 1px solid $line; transition: box-shadow .18s, border-color .18s, transform .18s;
   &:hover, &:focus-within { box-shadow: var(--zk-shadow-2); border-color: rgba(var(--v-theme-primary), .35); transform: translateY(-1px); }
   &--compact { gap: 12px; padding: 16px 18px; }
   &__head { display: flex; align-items: center; gap: 14px; min-width: 0; }
-  &__icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
-  &--compact &__icon { width: 42px; height: 42px; border-radius: 12px; }
+  &__icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
+  &--compact &__icon { width: 42px; height: 42px; border-radius: var(--zk-radius); }
   &__eyebrow { margin: 0; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgb(var(--v-theme-primary));
     &--plain { letter-spacing: 0; text-transform: none; font-weight: 500; font-size: .8rem; color: $muted; } }
   &__name { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1038,10 +1038,10 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
 /* demandes */
 .zk-req {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px 20px; border-radius: var(--zk-radius-lg, 18px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px 20px; border-radius: var(--zk-radius-lg, var(--zk-radius));
   background: radial-gradient(circle at 100% 0, rgba(var(--v-theme-warning), .09), transparent 55%), rgb(var(--v-theme-surface)); border: 1px solid $line;
   &.has-conflict { border-color: rgba(var(--v-theme-error), .35); }
-  &__icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
+  &__icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
   &__body { flex: 1 1 260px; min-width: 0; }
   &__name { margin: 0; font-size: 1.02rem; font-weight: 600; }
   &__title { margin: 2px 0 6px; font-size: .9rem; color: rgba(var(--v-theme-on-surface), .8); }
@@ -1052,7 +1052,7 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
 /* jauge d'utilisation */
 .zk-use {
-  display: inline-block; width: 96px; height: 8px; vertical-align: middle; border-radius: 999px; overflow: hidden; background: rgba(var(--v-theme-on-surface), .08);
+  display: inline-block; width: 96px; height: 8px; vertical-align: middle; border-radius: var(--zk-radius); overflow: hidden; background: rgba(var(--v-theme-on-surface), .08);
   > span { display: block; height: 100%; border-radius: inherit; background: rgb(var(--v-theme-primary)); transition: width .4s var(--zk-ease, ease); }
   &.is-low > span { background: rgba(var(--v-theme-primary), .45); }
   &.is-high > span { background: rgb(var(--v-theme-success)); }
@@ -1077,27 +1077,27 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
 
 /* dialogues */
 .zk-dlg {
-  border-radius: var(--zk-radius-lg, 18px) !important;
+  border-radius: var(--zk-radius-lg, var(--zk-radius)) !important;
   :deep(.v-card-title) { display: flex; align-items: center; gap: 12px; padding: 20px 24px 12px; font-size: 1.1rem; font-weight: 700; white-space: normal; }
   :deep(.v-card-text) { padding: 12px 24px 20px; }
   :deep(.v-card-actions) { padding: 14px 24px 18px; gap: 6px; border-top: 1px solid $line; }
 }
 .zk-dlg__title { display: flex; align-items: center; gap: 12px; }
 .zk-dlg__icon {
-  width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
   &--err { color: rgb(var(--v-theme-error)); background: rgba(var(--v-theme-error), .12); }
 }
 
 /* cartes de ressource */
 .zk-room {
-  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--zk-radius-lg, 18px); overflow: hidden;
+  position: relative; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--zk-radius-lg, var(--zk-radius)); overflow: hidden;
   background: $halo, rgb(var(--v-theme-surface)); border: 1px solid $line;
   transition: box-shadow .18s, border-color .18s, transform .18s;
   &:hover, &:focus-within { box-shadow: var(--zk-shadow-2); border-color: rgba(var(--v-theme-primary), .35); transform: translateY(-1px); }
   &--sk { padding: 0; overflow: hidden; }
   &__head { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
   &__icon {
-    width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px;
+    width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: var(--zk-radius);
     color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12);
     &.is-other { color: rgb(var(--v-theme-secondary)); background: rgba(var(--v-theme-secondary), .14); }
   }
@@ -1105,16 +1105,16 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
   &__where { display: flex; align-items: center; gap: 3px; margin: 2px 0 0; font-size: .82rem; color: $muted; }
   &__managers { display: flex; align-items: center; gap: 4px; margin: 0; font-size: .8rem; color: $muted; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__status {
-    flex: none; display: inline-flex; align-items: center; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: .76rem; font-weight: 600;
+    flex: none; display: inline-flex; align-items: center; padding: 3px 10px 3px 8px; border-radius: var(--zk-radius); font-size: .76rem; font-weight: 600;
     &.is-free { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), .1); }
     &.is-busy { color: rgb(var(--v-theme-error)); background: rgba(var(--v-theme-error), .09); }
     .zk-dot { margin-right: 5px; }
   }
   &__desc { margin: 0; font-size: .88rem; line-height: 1.45; color: rgba(var(--v-theme-on-surface), .78); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   &__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-  &__cap { display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px 3px 9px; border-radius: 999px; font-size: .85rem; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1); strong { font-size: .95rem; } }
+  &__cap { display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px 3px 9px; border-radius: var(--zk-radius); font-size: .85rem; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1); strong { font-size: .95rem; } }
   &__pol {
-    display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: .76rem; background: rgba(var(--v-theme-on-surface), .06);
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: var(--zk-radius); font-size: .76rem; background: rgba(var(--v-theme-on-surface), .06);
     &.is-warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), .14); }
   }
   &__feats {
@@ -1130,7 +1130,7 @@ $halo: radial-gradient(circle at 100% 0, rgba(var(--v-theme-primary), .1), trans
   .zk-res__fact, .zk-res__kpi { padding: 14px; gap: 10px; }
   .zk-res__factin { margin: -14px; padding: 14px; gap: 10px; }
   .zk-res__fact--pend { padding: 0; > .zk-res__factin { margin: 0; } }
-  .zk-res__ficon { width: 38px; height: 38px; border-radius: 12px; }
+  .zk-res__ficon { width: 38px; height: 38px; border-radius: var(--zk-radius); }
 }
 @media (max-width: 640px) {
   .zk-res__toolbar { position: static; }

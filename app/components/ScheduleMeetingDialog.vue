@@ -496,9 +496,9 @@ async function submit() {
 
 <style scoped lang="scss">
 .zk-sched {
-  display: flex; flex-direction: column; max-height: calc(100dvh - 48px); border-radius: 12px !important; overflow: hidden;
+  display: flex; flex-direction: column; max-height: calc(100dvh - 48px); border-radius: var(--zk-radius) !important; overflow: hidden;
   &__head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 16px 14px 24px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
-  &__ico { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
+  &__ico { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--zk-radius); color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }
   &__ttl { flex: 1 1 auto; min-width: 0; font-size: 1.1rem; }
   &__body { flex: 1 1 auto; padding: 20px 24px 8px; overflow-y: auto; }
   &__foot { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); background: rgb(var(--v-theme-surface)); }
@@ -513,7 +513,7 @@ async function submit() {
   &__when { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; @media (max-width: 599px) { grid-template-columns: 1fr 1fr; > :first-child:nth-child(3) { grid-column: 1 / -1; } } &--two { grid-template-columns: 1fr 1fr; } }
   &__warn { color: rgb(var(--v-theme-error)); font-size: 0.8rem; margin: -6px 0 10px; }
   &__switch { margin: 4px 0 6px; }
-  &__rule { border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 12px; padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; background: rgba(var(--v-theme-on-surface), 0.02); }
+  &__rule { border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: var(--zk-radius); padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; background: rgba(var(--v-theme-on-surface), 0.02); }
   &__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   &__every { font-size: 0.9rem; }
   &__num { max-width: 88px; }
@@ -525,11 +525,11 @@ async function submit() {
   &__hint { display: flex; align-items: flex-start; font-size: 0.8rem; color: rgba(var(--v-theme-on-surface), 0.62); margin: 0 0 10px; .v-icon { margin-top: 2px; flex: none; } }
   &__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   &__chip {
-    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 4px; border-radius: 999px; font-size: 0.82rem; background: rgba(var(--v-theme-primary), 0.1);
-    button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.12); } }
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 4px; border-radius: var(--zk-radius); font-size: 0.82rem; background: rgba(var(--v-theme-primary), 0.1);
+    button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--zk-radius); &:hover { background: rgba(var(--v-theme-on-surface), 0.12); } }
   }
   &__list {
-    list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 12px;
+    list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: var(--zk-radius);
     li { display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border-radius: 8px; cursor: pointer; transition: background-color 120ms var(--zk-ease); &:hover { background: rgba(var(--v-theme-on-surface), 0.04); } &.on { background: rgba(var(--v-theme-primary), 0.07); } }
   }
   &__list :deep(.v-selection-control) { flex: none; width: auto; min-height: 0; }

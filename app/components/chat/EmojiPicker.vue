@@ -54,7 +54,7 @@ function pick(e: string) {
   max-width: calc(100vw - 24px);
   background: rgb(var(--v-theme-surface));
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 16px;
+  border-radius: var(--zk-radius);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
   overflow: hidden;
 
@@ -66,7 +66,7 @@ function pick(e: string) {
     button {
       flex: 1;
       height: 34px;
-      border-radius: 10px;
+      border-radius: var(--zk-radius);
       color: rgba(var(--v-theme-on-surface), 0.55);
       &:hover { background: rgba(var(--v-theme-on-surface), 0.06); }
       &.is-on { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1); }

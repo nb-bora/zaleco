@@ -105,7 +105,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     max-height: 100%;
     overflow: auto;
     padding: 20px;
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     background: rgb(var(--v-theme-surface));
     color: rgb(var(--v-theme-on-surface));
     pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.85rem/1.5 ui-monospace, Menlo, Consolas, monospace; }

@@ -82,7 +82,7 @@ function onMeta() {
     height: 40px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    border-radius: var(--zk-radius);
     color: #fff;
     background: var(--c);
     .is-mine & { background: rgba(255, 255, 255, 0.22); color: inherit; }
@@ -115,7 +115,7 @@ function onMeta() {
   }
   &__rate {
     padding: 0 6px;
-    border-radius: 999px;
+    border-radius: var(--zk-radius);
     font-weight: 700;
     background: rgba(var(--v-theme-on-surface), 0.1);
     .is-mine & { background: rgba(255, 255, 255, 0.2); }

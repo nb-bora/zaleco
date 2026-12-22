@@ -73,7 +73,7 @@ const year = new Date().getFullYear()
   &__brand {
     color: inherit;
     text-decoration: none;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
   }
   &__center {
     flex: 1;
@@ -91,7 +91,7 @@ const year = new Date().getFullYear()
     align-items: center;
     padding: 10px 14px;
     margin-bottom: 24px;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     font-size: 0.85rem;
     color: rgb(var(--v-theme-warning));
     background: rgba(var(--v-theme-warning), 0.1);

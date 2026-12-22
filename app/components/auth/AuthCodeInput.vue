@@ -78,7 +78,7 @@ defineExpose({ focus: () => boxes.value[Math.min(model.value.length, props.lengt
     color: rgb(var(--v-theme-on-surface));
     background: rgb(var(--v-theme-surface));
     border: 1px solid rgba(var(--v-border-color), 0.2);
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     outline: none;
     caret-color: rgb(var(--v-theme-primary));
     transition: border-color 140ms var(--zk-ease), box-shadow 140ms var(--zk-ease), transform 140ms var(--zk-ease);

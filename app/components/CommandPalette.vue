@@ -207,7 +207,7 @@ const resultId = (i: number) => `zk-cmd-opt-${i}`
 <style scoped lang="scss">
 .zk-cmd {
   display: flex; flex-direction: column; max-height: min(560px, 72vh); overflow: hidden;
-  background: rgb(var(--v-theme-surface)); border: 1px solid rgba(var(--v-border-color), .14); border-radius: 16px;
+  background: rgb(var(--v-theme-surface)); border: 1px solid rgba(var(--v-border-color), .14); border-radius: var(--zk-radius);
   box-shadow: 0 24px 64px -16px rgb(0 0 0 / 35%), 0 2px 8px rgb(0 0 0 / 8%);
   &__search { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
   &__glass { color: rgba(var(--v-theme-on-surface), .5); }
@@ -219,11 +219,11 @@ const resultId = (i: number) => `zk-cmd-opt-${i}`
   &__list { flex: 1 1 auto; overflow-y: auto; padding: 6px 8px 8px; overscroll-behavior: contain; }
   &__group { padding: 10px 10px 4px; font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(var(--v-theme-on-surface), .5); }
   &__item {
-    display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border-radius: 10px; text-align: left; color: inherit; scroll-margin: 8px;
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border-radius: var(--zk-radius); text-align: left; color: inherit; scroll-margin: 8px;
     &.is-active { background: rgba(var(--v-theme-primary), .09); }
   }
   &__icon {
-    flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px;
+    flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--zk-radius);
     &.is-neutral { color: rgba(var(--v-theme-on-surface), .7); background: rgba(var(--v-theme-on-surface), .06); }
     &.is-primary { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .12); }
     &.is-secondary { color: rgb(var(--v-theme-secondary-darken-1)); background: rgba(var(--v-theme-secondary), .16); }

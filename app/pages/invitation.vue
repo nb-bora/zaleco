@@ -226,7 +226,7 @@ const loginTo = computed(() => ({ path: '/connexion', query: { email: inv.value?
   gap: 12px;
   padding: 12px 14px;
   margin-bottom: 16px;
-  border-radius: 12px;
+  border-radius: var(--zk-radius);
   background: rgba(var(--v-theme-primary), 0.08);
   color: rgb(var(--v-theme-primary));
   > div { color: rgb(var(--v-theme-on-surface)); }

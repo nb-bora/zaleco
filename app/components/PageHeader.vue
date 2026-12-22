@@ -19,7 +19,7 @@ defineProps<{ icon: string, title: string, subtitle?: string }>()
 .zk-ph {
   display: flex; align-items: center; gap: 16px; margin-bottom: 20px;
   &__icon {
-    flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 16px;
+    flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--zk-radius);
     color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
   }
   &__text { flex: 1 1 auto; min-width: 0; }
@@ -28,7 +28,7 @@ defineProps<{ icon: string, title: string, subtitle?: string }>()
   &__actions { flex: none; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
   @media (max-width: 720px) {
     flex-wrap: wrap; gap: 12px;
-    &__icon { width: 44px; height: 44px; border-radius: 14px; }
+    &__icon { width: 44px; height: 44px; border-radius: var(--zk-radius); }
     &__text { flex-basis: calc(100% - 60px); }
     &__actions { flex-basis: 100%; justify-content: stretch; > * { flex: 1 1 0; } }
   }

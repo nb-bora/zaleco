@@ -88,7 +88,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       VTextarea: { variant: 'outlined', density: 'comfortable', color: 'primary', hideDetails: 'auto' },
       VSelect: { variant: 'outlined', density: 'comfortable', color: 'primary', hideDetails: 'auto' },
       VAutocomplete: { variant: 'outlined', density: 'comfortable', color: 'primary', hideDetails: 'auto' },
-      VCard: { rounded: 'xl', elevation: 0, border: true },
+      VCard: { rounded: 'lg', elevation: 0, border: true },
       VDialog: { maxWidth: 520 },
       VChip: { rounded: 'lg' },
       VTooltip: { location: 'bottom', openDelay: 350 },

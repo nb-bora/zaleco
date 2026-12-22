@@ -5,9 +5,10 @@
 
 :root {
   --zk-font-display: 'Sora Variable', 'Sora', 'Inter Variable', system-ui, sans-serif;
-  --zk-radius-sm: 8px;
-  --zk-radius: 12px;
-  --zk-radius-lg: 18px;
+  // Un seul rayon pour toute l'interface : 0,5 rem (les avatars et pastilles de présence restent ronds).
+  --zk-radius-sm: 0.5rem;
+  --zk-radius: 0.5rem;
+  --zk-radius-lg: 0.5rem;
   --zk-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --zk-rail: 84px;
   --zk-shadow-1: 0 1px 2px rgb(20 24 31 / 6%), 0 1px 1px rgb(20 24 31 / 4%);
@@ -135,3 +136,12 @@ h1, h2, h3, h4,
     box-shadow: 0 0 0 2px rgb(var(--v-theme-surface));
   }
 }
+
+// Rayon unique (0,5 rem) aussi pour les composants Vuetify : boutons ronds, champs, puces, cartes, menus.
+.v-btn--icon, .v-btn.v-btn--icon { border-radius: var(--zk-radius) !important; }
+.v-field { --v-field-border-radius: var(--zk-radius); }
+.v-chip.v-chip--label, .v-chip { border-radius: var(--zk-radius) !important; }
+.v-card, .v-sheet.v-card { border-radius: var(--zk-radius); }
+.v-overlay__content > .v-list, .v-overlay__content > .v-card { border-radius: var(--zk-radius); }
+.v-snackbar__wrapper { border-radius: var(--zk-radius) !important; }
+.v-alert { border-radius: var(--zk-radius); }

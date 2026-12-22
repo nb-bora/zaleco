@@ -56,7 +56,7 @@ const failed = reactive<Record<string, boolean>>({})
     display: grid;
     gap: 3px;
     width: min(340px, 100%);
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     overflow: hidden;
     &.n2, &.n3, &.n4 { grid-template-columns: 1fr 1fr; }
     &.n3 .zk-att__img:first-child { grid-row: span 2; }
@@ -84,7 +84,7 @@ const failed = reactive<Record<string, boolean>>({})
     min-width: 230px;
     max-width: 340px;
     padding: 6px 4px 6px 6px;
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     background: rgba(var(--v-theme-on-surface), 0.07);
     .is-mine & { background: rgba(255, 255, 255, 0.16); }
   }
@@ -103,7 +103,7 @@ const failed = reactive<Record<string, boolean>>({})
     height: 42px;
     display: grid;
     place-items: center;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     background: rgba(var(--v-theme-primary), 0.12);
     color: rgb(var(--v-theme-primary));
     .is-mine & { background: rgba(255, 255, 255, 0.22); color: inherit; }

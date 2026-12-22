@@ -636,7 +636,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                 <v-text-field v-model="blockDraft.start" type="datetime-local" label="Début" density="compact" hide-details data-test="block-start" />
                 <v-text-field v-model="blockDraft.end" type="datetime-local" label="Fin" density="compact" hide-details data-test="block-end" />
                 <v-text-field v-model="blockDraft.message" label="Message (facultatif)" maxlength="200" density="compact" hide-details class="zk-status-form__msg" />
-                <v-btn color="primary" type="submit" rounded="pill" :prepend-icon="mdiPlus" :loading="blockBusy" :disabled="!blockDraft.start || !blockDraft.end" data-test="block-add">Programmer</v-btn>
+                <v-btn color="primary" type="submit" rounded="lg" :prepend-icon="mdiPlus" :loading="blockBusy" :disabled="!blockDraft.start || !blockDraft.end" data-test="block-add">Programmer</v-btn>
               </form>
               <ul v-if="blocks.length" class="zk-blocks">
                 <li v-for="b in blocks" :key="b.id" class="zk-blocks__item" data-test="block-row">
@@ -674,7 +674,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                   <h2 class="zk-head__title">Agendas de groupe</h2>
                   <p class="zk-muted text-body-2 mb-0">Un agenda partagé par une équipe ou un projet : rattachez-y des réunions à la planification.</p>
                 </div>
-                <v-btn color="primary" variant="tonal" rounded="pill" :prepend-icon="mdiPlus" data-test="group-new" @click="newGroup">Nouveau</v-btn>
+                <v-btn color="primary" variant="tonal" rounded="lg" :prepend-icon="mdiPlus" data-test="group-new" @click="newGroup">Nouveau</v-btn>
               </div>
               <p v-if="!groups.length" class="zk-ag__none"><v-icon :icon="mdiDomain" size="18" /> Aucun agenda de groupe pour le moment.</p>
               <div v-for="g in groups" :key="g.id" class="zk-group" data-test="group-row">
@@ -689,9 +689,9 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                     <p v-if="g.description" class="zk-muted text-body-2 mb-0 mt-1">{{ g.description }}</p>
                   </div>
                   <div class="zk-group__actions">
-                    <v-btn size="small" variant="tonal" rounded="pill" data-test="group-open" @click="toggleGroup(g)">{{ gOpen === g.id ? 'Masquer' : 'Voir l\'agenda' }}</v-btn>
-                    <v-btn v-if="g.canManage" size="small" variant="text" rounded="pill" @click="editGroup(g)">Modifier</v-btn>
-                    <v-btn v-if="g.canManage" size="small" variant="text" color="error" rounded="pill" @click="removeGroup(g)">Supprimer</v-btn>
+                    <v-btn size="small" variant="tonal" rounded="lg" data-test="group-open" @click="toggleGroup(g)">{{ gOpen === g.id ? 'Masquer' : 'Voir l\'agenda' }}</v-btn>
+                    <v-btn v-if="g.canManage" size="small" variant="text" rounded="lg" @click="editGroup(g)">Modifier</v-btn>
+                    <v-btn v-if="g.canManage" size="small" variant="text" color="error" rounded="lg" @click="removeGroup(g)">Supprimer</v-btn>
                   </div>
                 </div>
                 <ul v-if="gOpen === g.id" class="zk-group__meetings" data-test="group-meetings">
@@ -820,8 +820,8 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                 <v-chip v-else size="small" color="warning" variant="tonal">Non vérifié</v-chip>
               </div>
               <div class="d-flex ga-2 mt-4 flex-wrap">
-                <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiCameraOutline" :loading="photoBusy" @click="photoInput?.click()">{{ session.user.value?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo' }}</v-btn>
-                <v-btn v-if="session.user.value?.avatarUrl" variant="tonal" color="error" rounded="pill" :prepend-icon="mdiTrashCanOutline" :disabled="photoBusy" @click="removePhoto">Supprimer</v-btn>
+                <v-btn variant="tonal" rounded="lg" :prepend-icon="mdiCameraOutline" :loading="photoBusy" @click="photoInput?.click()">{{ session.user.value?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo' }}</v-btn>
+                <v-btn v-if="session.user.value?.avatarUrl" variant="tonal" color="error" rounded="lg" :prepend-icon="mdiTrashCanOutline" :disabled="photoBusy" @click="removePhoto">Supprimer</v-btn>
               </div>
               <p class="zk-pf__tip">JPEG, PNG ou WebP · recadrée au carré automatiquement.</p>
             </div>
@@ -925,7 +925,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
             <div v-if="feedUrl || feedActive" class="zk-pf__link" :class="{ 'is-masked': !feedUrl }">
               <v-icon :icon="mdiLinkVariant" size="20" />
               <code>{{ feedUrl ?? 'Lien actif · masqué pour votre sécurité' }}</code>
-              <v-btn v-if="feedUrl" variant="outlined" rounded="pill" size="small" :prepend-icon="mdiContentCopy" @click="copyFeed">Copier</v-btn>
+              <v-btn v-if="feedUrl" variant="outlined" rounded="lg" size="small" :prepend-icon="mdiContentCopy" @click="copyFeed">Copier</v-btn>
             </div>
             <p class="zk-pf__hint">
               <v-icon :icon="mdiInformationOutline" size="16" />
@@ -933,8 +933,8 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
               Dans Google Agenda : « Autres agendas » › « À partir de l'URL ».
             </p>
             <div class="d-flex flex-wrap ga-3 mt-4">
-              <v-btn variant="outlined" color="primary" rounded="pill" :loading="feedBusy" :prepend-icon="feedActive ? mdiRefresh : mdiLinkVariantPlus" @click="createFeed">{{ feedActive ? 'Renouveler le lien' : 'Créer le lien' }}</v-btn>
-              <v-btn v-if="feedActive" variant="tonal" color="error" rounded="pill" :prepend-icon="mdiTrashCanOutline" :disabled="feedBusy" @click="revokeFeed">Révoquer</v-btn>
+              <v-btn variant="outlined" color="primary" rounded="lg" :loading="feedBusy" :prepend-icon="feedActive ? mdiRefresh : mdiLinkVariantPlus" @click="createFeed">{{ feedActive ? 'Renouveler le lien' : 'Créer le lien' }}</v-btn>
+              <v-btn v-if="feedActive" variant="tonal" color="error" rounded="lg" :prepend-icon="mdiTrashCanOutline" :disabled="feedBusy" @click="revokeFeed">Révoquer</v-btn>
             </div>
           </div>
         </section>
@@ -997,7 +997,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                   <h2 class="zk-head__title">Appareils connectés <span v-if="sessionsState === 'ready'" class="zk-count">{{ sessions.length }}</span></h2>
                   <p class="zk-muted text-body-2 mb-0">Déconnectez un appareil perdu ou inconnu : l'effet est immédiat.</p>
                 </div>
-                <v-btn v-if="otherSessions.length" class="flex-none" size="small" variant="tonal" color="error" rounded="pill" :prepend-icon="mdiLogout" :loading="revokingOthers" @click="revokeOthers">Déconnecter les autres</v-btn>
+                <v-btn v-if="otherSessions.length" class="flex-none" size="small" variant="tonal" color="error" rounded="lg" :prepend-icon="mdiLogout" :loading="revokingOthers" @click="revokeOthers">Déconnecter les autres</v-btn>
               </div>
             </div>
 
@@ -1022,7 +1022,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
                   </div>
                 </div>
                 <v-btn
-                  :variant="s.current ? 'tonal' : 'outlined'" :color="s.current ? undefined : 'error'" size="small" rounded="pill" :prepend-icon="mdiLogout"
+                  :variant="s.current ? 'tonal' : 'outlined'" :color="s.current ? undefined : 'error'" size="small" rounded="lg" :prepend-icon="mdiLogout"
                   :loading="revoking === s.id" @click="revoke(s)"
                 >
                   {{ s.current ? 'Se déconnecter' : 'Déconnecter' }}
@@ -1046,7 +1046,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
             <div v-if="e2ee.state.value === 'ready' && e2ee.fingerprint.value" class="zk-fp">
               <div class="d-flex align-center justify-space-between ga-3 mb-2">
                 <div class="zk-eyebrow">Empreinte de cet appareil</div>
-                <v-btn size="x-small" variant="outlined" rounded="pill" :prepend-icon="mdiContentCopy" @click="copyFingerprint">Copier</v-btn>
+                <v-btn size="x-small" variant="outlined" rounded="lg" :prepend-icon="mdiContentCopy" @click="copyFingerprint">Copier</v-btn>
               </div>
               <code>{{ e2ee.fingerprint.value }}</code>
               <p class="text-caption zk-muted mt-2 mb-0">Comparez-la avec votre interlocuteur (appel, en personne) pour vérifier qu'aucune clé n'a été substituée.</p>
@@ -1204,7 +1204,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
       padding: 4px;
       gap: 4px;
       background: rgba(var(--v-theme-on-surface), 0.05);
-      border-radius: 14px;
+      border-radius: var(--zk-radius);
       scrollbar-width: none;
     }
   }
@@ -1214,7 +1214,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     gap: 12px;
     position: relative;
     padding: 11px 14px;
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     font-size: 0.92rem;
     text-align: left;
     white-space: nowrap;
@@ -1305,12 +1305,12 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     flex: none;
     width: 40px;
     height: 40px;
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     display: grid;
     place-items: center;
     color: rgb(var(--v-theme-primary));
     background: rgba(var(--v-theme-primary), 0.11);
-    &--lg { width: 56px; height: 56px; border-radius: 16px; }
+    &--lg { width: 56px; height: 56px; border-radius: var(--zk-radius); }
   }
   &__title { font-size: 1.05rem; font-weight: 650; margin-bottom: 2px; display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
 }
@@ -1327,7 +1327,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
   font-size: 0.74rem;
   font-weight: 600;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--zk-radius);
   color: rgba(var(--v-theme-on-surface), 0.7);
   background: rgba(var(--v-theme-on-surface), 0.07);
   &--warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), 0.14); }
@@ -1416,7 +1416,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     flex: none;
     width: 44px;
     height: 44px;
-    border-radius: 14px;
+    border-radius: var(--zk-radius);
     display: grid;
     place-items: center;
     color: rgb(var(--v-theme-primary));
@@ -1447,14 +1447,14 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     align-items: center;
     gap: 12px;
     padding: 10px 12px 10px 16px;
-    border-radius: 999px;
+    border-radius: var(--zk-radius);
     color: rgb(var(--v-theme-primary));
     background: rgba(var(--v-theme-primary), 0.08);
     border: 1px solid rgba(var(--v-theme-primary), 0.28);
     min-height: 52px;
     code { flex: 1; min-width: 0; font-size: 0.84rem; overflow-wrap: anywhere; line-height: 1.4; background: none; color: inherit; }
     &.is-masked code { color: rgba(var(--v-theme-on-surface), 0.62); font-family: inherit; }
-    @media (max-width: 599px) { border-radius: 18px; flex-wrap: wrap; }
+    @media (max-width: 599px) { border-radius: var(--zk-radius); flex-wrap: wrap; }
   }
   &__hint {
     display: flex;
@@ -1492,7 +1492,7 @@ watch(() => session.currentOrg.value?.id, () => { if (tab.value === 'organisatio
     @media (max-width: 719px) { & + & { border-left: 0; border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); } }
   }
   &__ficon {
-    flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    flex: none; width: 44px; height: 44px; border-radius: var(--zk-radius); display: grid; place-items: center;
     color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
     &.is-ok { color: rgb(var(--v-theme-success)); background: rgba(var(--v-theme-success), 0.12); }
     &.is-warn { color: rgb(var(--v-theme-warning)); background: rgba(var(--v-theme-warning), 0.14); }
@@ -1545,7 +1545,7 @@ $line: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
     @media (max-width: 719px) { & + & { border-left: 0; border-top: $line; } }
   }
   &__ficon {
-    flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    flex: none; width: 44px; height: 44px; border-radius: var(--zk-radius); display: grid; place-items: center;
     color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.1);
   }
   // Têtes de carte : léger halo de la couleur principale, comme la carte d'identité du profil
@@ -1646,7 +1646,7 @@ $line: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   &:last-child { margin-bottom: clamp(20px, 3vw, 28px); }
   &__top { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; > .zk-group__info { flex: 1 1 200px; min-width: 0; } }
   &__badge {
-    flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+    flex: none; width: 40px; height: 40px; border-radius: var(--zk-radius); display: grid; place-items: center;
     font-family: var(--zk-font-display); font-weight: 650; color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), 0.11);
   }
   &__actions { display: flex; flex-wrap: wrap; gap: 2px; margin-right: -8px; @media (max-width: 719px) { flex-basis: 100%; margin: 0 0 0 54px; } }
@@ -1770,7 +1770,7 @@ $line: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   flex: none;
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: var(--zk-radius);
   display: grid;
   place-items: center;
   background: rgba(var(--v-theme-on-surface), 0.06);

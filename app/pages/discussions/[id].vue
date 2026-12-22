@@ -786,10 +786,10 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       </div>
     </v-menu>
 
-    <v-snackbar v-model="copied" :timeout="1800" location="bottom" rounded="pill">Message copié</v-snackbar>
+    <v-snackbar v-model="copied" :timeout="1800" location="bottom" rounded="lg">Message copié</v-snackbar>
 
     <v-dialog v-model="info.open" max-width="420">
-      <v-card v-if="info.msg" rounded="xl" class="zk-info">
+      <v-card v-if="info.msg" rounded="lg" class="zk-info">
         <v-card-title class="d-flex align-center px-6 pt-5 pb-2">
           Infos du message
           <v-spacer />
@@ -871,8 +871,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 <style scoped lang="scss">
 .zk-drop {
   position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; pointer-events: none;
-  background: rgba(var(--v-theme-primary), 0.12); border: 2px dashed rgb(var(--v-theme-primary)); border-radius: 12px; margin: 8px;
-  span { padding: 12px 20px; border-radius: 999px; background: rgb(var(--v-theme-surface)); font-weight: 600; box-shadow: var(--zk-shadow-1); }
+  background: rgba(var(--v-theme-primary), 0.12); border: 2px dashed rgb(var(--v-theme-primary)); border-radius: var(--zk-radius); margin: 8px;
+  span { padding: 12px 20px; border-radius: var(--zk-radius); background: rgb(var(--v-theme-surface)); font-weight: 600; box-shadow: var(--zk-shadow-1); }
 }
 .fade-enter-active, .fade-leave-active { transition: opacity 120ms; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
@@ -959,7 +959,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   color: rgba(var(--v-theme-on-surface), 0.5);
   span {
     padding: 3px 10px;
-    border-radius: 999px;
+    border-radius: var(--zk-radius);
     background: rgb(var(--v-theme-surface));
     border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   }
@@ -982,7 +982,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     position: relative;
     max-width: min(76%, 620px);
     padding: 8px 13px 6px;
-    border-radius: 20px;
+    border-radius: var(--zk-radius);
     background: rgb(var(--v-theme-bubble-other));
     color: rgb(var(--v-theme-on-bubble-other));
     box-shadow: var(--zk-shadow-1);
@@ -1016,7 +1016,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   }
 
   &__more {
-    position: absolute; top: 2px; right: 4px; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%;
+    position: absolute; top: 2px; right: 4px; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--zk-radius);
     background: inherit; opacity: 0; transition: opacity 120ms; color: inherit;
     &:focus-visible { opacity: 1; outline: 2px solid rgb(var(--v-theme-primary)); }
   }
@@ -1078,23 +1078,23 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   display: flex; flex-direction: column; gap: 8px; align-items: flex-end; min-width: 260px; max-width: calc(100vw - 24px);
   // Barre d'emojis : une pastille flottante à part, au-dessus de la liste d'actions.
   &__emojis {
-    display: flex; gap: 2px; padding: 6px 8px; border-radius: 999px; background: rgb(var(--v-theme-surface));
+    display: flex; gap: 2px; padding: 6px 8px; border-radius: var(--zk-radius); background: rgb(var(--v-theme-surface));
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(var(--v-border-color), 0.12);
   }
   &__emoji {
-    width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; font-size: 1.45rem; line-height: 1;
+    width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--zk-radius); font-size: 1.45rem; line-height: 1;
     transition: transform 120ms var(--zk-ease), background-color 120ms;
     &:hover { transform: scale(1.18); background: rgba(var(--v-theme-on-surface), 0.08); }
     &.is-on { background: rgba(var(--v-theme-primary), 0.18); }
     &--more { font-size: 1rem; background: rgba(var(--v-theme-on-surface), 0.07); margin-left: 2px; color: rgba(var(--v-theme-on-surface), 0.7); }
   }
-  &__picker { align-self: stretch; border-radius: 16px; overflow: hidden; background: rgb(var(--v-theme-surface)); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+  &__picker { align-self: stretch; border-radius: var(--zk-radius); overflow: hidden; background: rgb(var(--v-theme-surface)); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
   &__list {
-    align-self: stretch; padding: 6px; border-radius: 18px; background: rgb(var(--v-theme-surface));
+    align-self: stretch; padding: 6px; border-radius: var(--zk-radius); background: rgb(var(--v-theme-surface));
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(var(--v-border-color), 0.12);
   }
   &__item {
-    display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 14px; border-radius: 12px; text-align: left; font-size: 0.95rem;
+    display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 14px; border-radius: var(--zk-radius); text-align: left; font-size: 0.95rem;
     color: rgb(var(--v-theme-on-surface)); transition: background-color 100ms;
     .v-icon { color: rgba(var(--v-theme-on-surface), 0.62); }
     &:hover, &:focus-visible { background: rgba(var(--v-theme-on-surface), 0.07); }
@@ -1112,7 +1112,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 }
 .zk-reacts { display: flex; flex-wrap: wrap; gap: 4px; clear: both; padding-top: 6px; }
 .zk-react {
-  display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: 0.86rem; line-height: 1.5;
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: var(--zk-radius); font-size: 0.86rem; line-height: 1.5;
   background: rgba(0, 0, 0, 0.1); border: 1px solid transparent; color: inherit;
   &.is-mine { border-color: rgba(var(--v-theme-primary), 0.7); background: rgba(var(--v-theme-primary), 0.14); }
   .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.18); &.is-mine { border-color: rgba(255, 255, 255, 0.85); } }

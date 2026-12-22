@@ -62,7 +62,7 @@ defineExpose({ focus: () => field.value?.focus() })
   &__hint { color: rgba(var(--v-theme-on-surface), 0.6); }
 
   :deep(.v-field) {
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     background: rgb(var(--v-theme-surface));
     transition: box-shadow 140ms var(--zk-ease);
   }

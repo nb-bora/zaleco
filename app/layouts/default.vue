@@ -226,7 +226,7 @@ usePolling(() => convs.refresh(), 8000)
     place-items: center;
     height: 40px;
     margin: 0 0 24px;
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
   }
   &__nav {
     display: flex;
@@ -244,7 +244,7 @@ usePolling(() => convs.refresh(), 8000)
     padding: 4px 0;
     text-decoration: none;
     color: rgba(var(--v-theme-on-surface), 0.68);
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     &:hover .zk-rail__pill { background: rgba(var(--v-theme-on-surface), 0.06); }
     &.is-active {
       color: rgb(var(--v-theme-on-surface));
@@ -260,7 +260,7 @@ usePolling(() => convs.refresh(), 8000)
     height: 32px;
     display: grid;
     place-items: center;
-    border-radius: 16px;
+    border-radius: var(--zk-radius);
     transition: background-color 160ms var(--zk-ease);
   }
   &__label {
@@ -292,7 +292,7 @@ usePolling(() => convs.refresh(), 8000)
   width: min(440px, 100%);
   height: 40px;
   padding: 0 8px 0 14px;
-  border-radius: 12px;
+  border-radius: var(--zk-radius);
   color: rgba(var(--v-theme-on-surface), 0.6);
   background: rgba(var(--v-theme-on-surface), 0.045);
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
@@ -309,7 +309,7 @@ usePolling(() => convs.refresh(), 8000)
   align-items: center;
   gap: 10px;
   padding: 6px 10px 6px 6px;
-  border-radius: 12px;
+  border-radius: var(--zk-radius);
   max-width: 320px;
   min-width: 0;
   flex: 0 1 auto;
@@ -320,7 +320,7 @@ usePolling(() => convs.refresh(), 8000)
     flex: none;
     width: 34px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     display: grid;
     place-items: center;
     font-weight: 700;
@@ -337,7 +337,7 @@ usePolling(() => convs.refresh(), 8000)
 .zk-orgmenu {
   width: min(320px, calc(100vw - 24px));
   padding: 8px;
-  border-radius: 16px;
+  border-radius: var(--zk-radius);
   background: rgb(var(--v-theme-surface));
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   box-shadow: var(--zk-shadow-2);
@@ -349,7 +349,7 @@ usePolling(() => convs.refresh(), 8000)
     gap: 12px;
     width: 100%;
     padding: 8px 10px;
-    border-radius: 12px;
+    border-radius: var(--zk-radius);
     text-align: left;
     text-decoration: none;
     color: inherit;
@@ -364,7 +364,7 @@ usePolling(() => convs.refresh(), 8000)
     flex: none;
     width: 34px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     display: grid;
     place-items: center;
     color: rgba(var(--v-theme-on-surface), 0.72);
@@ -401,7 +401,7 @@ usePolling(() => convs.refresh(), 8000)
   left: 8px;
   z-index: 3000;
   padding: 10px 16px;
-  border-radius: 10px;
+  border-radius: var(--zk-radius);
   font-weight: 600;
   font-size: 0.9rem;
   text-decoration: none;

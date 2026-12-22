@@ -182,13 +182,13 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
 .zk-cal {
   --zk-line: rgba(var(--v-theme-on-surface), 0.08);
   --zk-accent: rgb(var(--v-theme-primary));
-  &__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 10px; border-radius: 14px; background: rgb(var(--v-theme-surface)); border: 1px solid var(--zk-line); }
+  &__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 10px; border-radius: var(--zk-radius); background: rgb(var(--v-theme-surface)); border: 1px solid var(--zk-line); }
   &__nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
   &__title { margin: 0 0 0 10px; font: 650 1rem/1.2 var(--zk-font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   &__tz { margin: 10px 0 0; font-size: 0.75rem; color: rgba(var(--v-theme-on-surface), 0.55); }
   &__seg {
-    display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(var(--v-theme-on-surface), 0.06);
-    button { height: 28px; padding: 0 16px; border-radius: 999px; font-size: 0.84rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.65); transition: background-color 140ms var(--zk-ease), color 140ms var(--zk-ease);
+    display: inline-flex; padding: 3px; border-radius: var(--zk-radius); background: rgba(var(--v-theme-on-surface), 0.06);
+    button { height: 28px; padding: 0 16px; border-radius: var(--zk-radius); font-size: 0.84rem; font-weight: 600; color: rgba(var(--v-theme-on-surface), 0.65); transition: background-color 140ms var(--zk-ease), color 140ms var(--zk-ease);
       &.on { background: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-on-primary)); } }
   }
 
@@ -198,7 +198,7 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
     grid-template-columns: 56px repeat(7, minmax(112px, 1fr));
     grid-template-rows: auto 1fr;
     border: 1px solid var(--zk-line);
-    border-radius: 14px;
+    border-radius: var(--zk-radius);
     background: rgb(var(--v-theme-surface));
     overflow: auto;
     max-height: min(640px, calc(100dvh - 300px));
@@ -210,7 +210,7 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
     position: sticky; top: 0; z-index: 3; background: rgb(var(--v-theme-surface));
     display: grid; justify-items: center; gap: 2px; padding: 8px 0 8px; border-bottom: 1px solid var(--zk-line); border-left: 1px solid var(--zk-line);
     span { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(var(--v-theme-on-surface), 0.55); }
-    strong { display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 15px; font-size: 1rem; font-weight: 600; }
+    strong { display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: var(--zk-radius); font-size: 1rem; font-weight: 600; }
     &.is-today { background: rgb(var(--v-theme-surface)); span { color: var(--zk-accent); font-weight: 700; } strong { background: var(--zk-accent); color: rgb(var(--v-theme-on-primary)); } }
   }
   &__gutter { position: sticky; left: 0; z-index: 2; background: rgb(var(--v-theme-surface)); }
@@ -243,7 +243,7 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
   // Mois
   &__month {
     display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
-    border: 1px solid var(--zk-line); border-radius: 14px; overflow: hidden; background: rgb(var(--v-theme-surface));
+    border: 1px solid var(--zk-line); border-radius: var(--zk-radius); overflow: hidden; background: rgb(var(--v-theme-surface));
   }
   &__wh { padding: 8px; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; text-align: center; color: rgba(var(--v-theme-on-surface), 0.55); border-bottom: 1px solid var(--zk-line); }
   &__cell {
@@ -255,7 +255,7 @@ const evLabel = (m: MeetingItem) => `${m.title ?? 'Réunion'}, à ${timeLabel(m)
     &.is-out { opacity: 0.45; }
     &.is-today { background: rgba(var(--v-theme-primary), 0.045); .zk-cal__num { background: var(--zk-accent); color: rgb(var(--v-theme-on-primary)); } }
   }
-  &__num { align-self: flex-start; display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; padding: 0 4px; }
+  &__num { align-self: flex-start; display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: var(--zk-radius); font-size: 0.8rem; font-weight: 600; padding: 0 4px; }
   &__chip {
     text-align: left; border: 0; border-radius: 6px; padding: 2px 6px; font: inherit; font-size: 0.72rem; cursor: pointer; overflow: hidden;
     white-space: nowrap; text-overflow: ellipsis; background: rgba(var(--v-theme-primary), 0.14); color: rgb(var(--v-theme-on-surface));

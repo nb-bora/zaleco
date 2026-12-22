@@ -80,9 +80,9 @@ const when = (d: string) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', m
 
 <style scoped lang="scss">
 .zk-rec {
-  &__video { width: 100%; max-height: 60vh; background: #000; border-radius: 12px; }
+  &__video { width: 100%; max-height: 60vh; background: #000; border-radius: var(--zk-radius); }
   &__note { font-size: 0.75rem; opacity: 0.6; margin: 8px 0 12px; }
-  &__list { list-style: none; margin: 0; padding: 0; li { display: flex; align-items: center; gap: 4px; border-radius: 10px; padding: 2px 6px; &.on { background: rgba(var(--v-theme-primary), 0.1); } } }
+  &__list { list-style: none; margin: 0; padding: 0; li { display: flex; align-items: center; gap: 4px; border-radius: var(--zk-radius); padding: 2px 6px; &.on { background: rgba(var(--v-theme-primary), 0.1); } } }
   &__pick { flex: 1; min-width: 0; text-align: left; display: flex; flex-direction: column; padding: 8px; background: none; border: 0; cursor: pointer; color: inherit; span { font-size: 0.8rem; opacity: 0.65; } }
 }
 </style>

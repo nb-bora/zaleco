@@ -98,7 +98,7 @@ onMounted(() => {
   margin-bottom: 20px;
   display: grid;
   place-items: center;
-  border-radius: 16px;
+  border-radius: var(--zk-radius);
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.1);
 }

@@ -72,7 +72,7 @@ const points = [
   position: relative;
   height: 100%;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: var(--zk-radius);
   color: #fff;
   background: linear-gradient(155deg, #0D7A57 0%, #0A5A41 45%, #063A2B 100%);
   isolation: isolate;
@@ -143,7 +143,7 @@ const points = [
     height: 34px;
     display: grid;
     place-items: center;
-    border-radius: 10px;
+    border-radius: var(--zk-radius);
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.16);
   }
@@ -151,7 +151,7 @@ const points = [
 
 .zk-mock {
   position: relative;
-  border-radius: 18px;
+  border-radius: var(--zk-radius);
   background: rgba(8, 30, 23, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -187,7 +187,7 @@ const points = [
   &__msg {
     max-width: 78%;
     padding: 7px 11px 6px;
-    border-radius: 14px;
+    border-radius: var(--zk-radius);
     font-size: 0.84rem;
     line-height: 1.4;
     opacity: 0;
@@ -236,7 +236,7 @@ const points = [
     align-items: center;
     gap: 6px;
     padding: 6px 12px;
-    border-radius: 999px;
+    border-radius: var(--zk-radius);
     font-size: 0.72rem;
     white-space: nowrap;
     color: #DFF5EA;

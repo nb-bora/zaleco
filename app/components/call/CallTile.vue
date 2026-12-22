@@ -48,7 +48,7 @@ const label = computed(() => (props.source === 'screen' ? `Écran de ${props.per
 .zk-tile {
   position: relative;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: var(--zk-radius);
   background: #1a2420;
   min-height: 0;
   min-width: 0;
@@ -60,11 +60,11 @@ const label = computed(() => (props.source === 'screen' ? `Écran de ${props.per
   &__bar { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 0.8rem; backdrop-filter: blur(6px); }
   &__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__muted { display: inline-grid; place-items: center; color: #ff8a80; }
-  &__hand { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #f2b13c; color: #2a1d00; }
+  &__hand { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--zk-radius); background: #f2b13c; color: #2a1d00; }
   &__net { position: absolute; top: 10px; right: 44px; &.is-poor { color: #f2b13c; } &.is-lost { color: #ff8a80; } }
-  &__pin { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 0; color: #fff; background: rgba(0, 0, 0, 0.5); cursor: pointer; opacity: 0; transition: opacity 120ms; }
+  &__pin { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--zk-radius); border: 0; color: #fff; background: rgba(0, 0, 0, 0.5); cursor: pointer; opacity: 0; transition: opacity 120ms; }
   &:hover &__pin, &__pin:focus-visible { opacity: 1; }
-  &.is-compact { border-radius: 10px; .zk-tile__bar { font-size: 0.72rem; left: 5px; bottom: 5px; } }
+  &.is-compact { border-radius: var(--zk-radius); .zk-tile__bar { font-size: 0.72rem; left: 5px; bottom: 5px; } }
 }
 @media (hover: none) { .zk-tile__pin { opacity: 1; } }
 </style>

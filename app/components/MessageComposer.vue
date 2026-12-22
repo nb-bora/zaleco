@@ -179,7 +179,7 @@ defineExpose({
         <span class="zk-tabular">{{ formatDuration(voice.elapsed.value) }}</span>
         <span class="zk-rec__hint">Enregistrement… (5 min max)</span>
       </div>
-      <v-btn :icon="mdiSend" color="primary" size="44" rounded="circle" aria-label="Envoyer le message vocal" @click="sendVoice" />
+      <v-btn :icon="mdiSend" color="primary" size="44" rounded="lg" aria-label="Envoyer le message vocal" @click="sendVoice" />
     </div>
 
     <form v-else class="zk-composer" @submit.prevent="send">
@@ -200,9 +200,9 @@ defineExpose({
       </div>
       <v-btn
         v-if="canSend || uploading || !voice.supported || !uploadBase" type="submit" :icon="mdiSend" color="primary" :disabled="!canSend || disabled"
-        class="zk-composer__send" aria-label="Envoyer" size="44" rounded="circle"
+        class="zk-composer__send" aria-label="Envoyer" size="44" rounded="lg"
       />
-      <v-btn v-else :icon="mdiMicrophone" color="primary" variant="tonal" size="44" rounded="circle" class="zk-composer__send" aria-label="Enregistrer un message vocal" :disabled="disabled" @click="startVoice" />
+      <v-btn v-else :icon="mdiMicrophone" color="primary" variant="tonal" size="44" rounded="lg" class="zk-composer__send" aria-label="Enregistrer un message vocal" :disabled="disabled" @click="startVoice" />
     </form>
   </div>
 </template>
@@ -214,7 +214,7 @@ defineExpose({
   ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
   li {
     position: relative; flex: none; display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 6px 6px 6px 6px;
-    border-radius: 12px; background: rgba(var(--v-theme-on-surface), 0.06); overflow: hidden;
+    border-radius: var(--zk-radius); background: rgba(var(--v-theme-on-surface), 0.06); overflow: hidden;
     &.is-error { background: rgba(var(--v-theme-error), 0.1); outline: 1px solid rgba(var(--v-theme-error), 0.4); }
     img { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; }
   }
@@ -222,7 +222,7 @@ defineExpose({
   &__text { display: flex; flex-direction: column; min-width: 0; }
   &__name { font-size: 0.8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &__sub { font-size: 0.7rem; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  &__x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; &:hover { background: rgba(var(--v-theme-on-surface), 0.12); } }
+  &__x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--zk-radius); &:hover { background: rgba(var(--v-theme-on-surface), 0.12); } }
   &__bar { position: absolute; left: 0; bottom: 0; height: 3px; background: rgb(var(--v-theme-primary)); transition: width 120ms linear; }
   &__notice { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 0.78rem; color: rgb(var(--v-theme-error)); }
 }
@@ -245,7 +245,7 @@ defineExpose({
     display: flex;
     background: rgba(var(--v-theme-on-surface), 0.06);
     border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-    border-radius: 22px;
+    border-radius: var(--zk-radius);
     transition: border-color 140ms var(--zk-ease), background-color 140ms var(--zk-ease);
     &:focus-within {
       border-color: rgba(var(--v-theme-primary), 0.55);
