@@ -2,14 +2,14 @@
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
-  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel,
+  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
 
 interface ReplyPreview { seq: number, id: string, senderId: string, senderName: string, body: string, encrypted: boolean, deleted?: boolean, attachment: 'image' | 'audio' | 'file' | null }
 interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
-interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean }
+interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean, forwarded?: boolean }
 interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
 interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number }
 
@@ -245,6 +245,20 @@ function cancelCompose() {
   else cancelReply()
 }
 
+// ---------------------------------------------------------------- transférer
+const fwd = reactive<{ open: boolean, text: string }>({ open: false, text: '' })
+/** Seul le texte se transfère (pas les pièces jointes) ; un message illisible ou supprimé n'a rien à transférer. */
+const canForward = (m: Msg) => !m.deletedAt && !m.undecryptable && !!m.body.trim()
+function startForward(m: Msg) {
+  fwd.text = m.body
+  fwd.open = true
+}
+/** Transféré dans la conversation ouverte : on rattrape tout de suite au lieu d'attendre le prochain sondage. */
+function onForwarded(id: string) {
+  if (id === convId) void sync()
+  void convs.refresh()
+}
+
 // ---------------------------------------------------------------- modifier / supprimer un message
 const editing = ref<Msg | null>(null)
 let draftBeforeEdit = ''
@@ -378,6 +392,7 @@ const menuItems = computed(() => {
   if (!m) return []
   const items: { key: string, label: string, icon: string, run: () => void }[] = []
   if (!m.deletedAt) items.push({ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) })
+  if (canForward(m)) items.push({ key: 'forward', label: 'Transférer', icon: mdiShare, run: () => startForward(m) })
   if (canEdit(m)) items.push({ key: 'edit', label: 'Modifier', icon: mdiPencilOutline, run: () => startEdit(m) })
   items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, run: () => askDelete(m) })
   return items
@@ -563,6 +578,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
                   <v-icon :icon="mdiChevronDown" size="18" />
                 </button>
                 <div v-if="isGroup && !r.mine && r.first" class="zk-msg__sender">{{ r.m.senderName }}</div>
+                <div v-if="r.m.forwarded && !r.m.deletedAt" class="zk-msg__fwd"><v-icon :icon="mdiShare" size="13" /> Transféré</div>
                 <button v-if="r.m.replyTo && !r.m.deletedAt" type="button" class="zk-quote" :aria-label="`Aller au message cité de ${quoteView(r.m.replyTo).who}`" @click="jumpTo(r.m.replyTo.seq)">
                   <span class="zk-quote__who">{{ quoteView(r.m.replyTo).who }}</span>
                   <span class="zk-quote__text">{{ quoteView(r.m.replyTo).text }}</span>
@@ -665,6 +681,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     </div>
 
     <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="conv?.e2ee || editing ? undefined : base" @send="send" />
+
+    <ChatForwardDialog v-model="fwd.open" :text="fwd.text" :from-e2ee="conv?.e2ee" :from-conv-id="convId" @sent="onForwarded" />
 
     <v-dialog v-model="del.open" max-width="400">
       <v-card v-if="del.msg" title="Supprimer le message ?" rounded="lg">
@@ -911,6 +929,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.18); &.is-mine { border-color: rgba(255, 255, 255, 0.85); } }
   &__n { font-size: 0.74rem; font-weight: 600; }
 }
+.zk-msg__fwd { display: flex; align-items: center; gap: 4px; font-size: 0.74rem; font-style: italic; opacity: 0.7; margin-bottom: 2px; }
 .zk-msg__gone { font-style: italic; opacity: 0.75; display: inline-flex; align-items: center; gap: 6px; }
 .zk-msg__edited { font-style: italic; margin-right: 4px; opacity: 0.8; }
 .zk-replybar {

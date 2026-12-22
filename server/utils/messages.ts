@@ -4,7 +4,7 @@
 /** Colonnes lues pour un message. */
 export const messageColumns = (tx: Tx, userId: string) => tx`
   m.id, m.seq, m.sender_id, u.display_name AS sender_name, m.client_msg_id, m.body, m.ciphertext, m.created_at, m.reply_to_seq, m.rev,
-  m.edited_at, m.deleted_at,
+  m.edited_at, m.deleted_at, m.forwarded,
   EXISTS (SELECT 1 FROM message_hidden h WHERE h.conversation_id = m.conversation_id AND h.message_seq = m.seq AND h.user_id = ${userId}) AS hidden`
 
 /** Aperçu court du message cité (le contenu chiffré n'est jamais lu par le serveur : le navigateur complète). */

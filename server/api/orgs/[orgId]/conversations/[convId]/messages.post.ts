@@ -9,6 +9,8 @@ const Body = z.object({
   clientMsgId: z.string().uuid(),
   // Réponse à un message de la même conversation (numéro d'ordre du message cité).
   replyTo: z.number().int().min(1).optional(),
+  // Message transféré depuis une autre conversation (simple mention : le contenu, lui, est envoyé comme n'importe quel message).
+  forwarded: z.boolean().default(false),
   // Conversation chiffrée de bout en bout : ciphertext à la place de body (jamais les deux).
   ciphertext: Envelope.optional(),
   body: z.string().trim().max(8000, 'Message trop long (8000 caractères max.)').default(''),
@@ -53,8 +55,8 @@ export default defineEventHandler(async (event) => {
        WHERE id = ${convId} RETURNING last_seq`
     const seq = c!.last_seq
     await tx`
-      INSERT INTO messages (org_id, conversation_id, seq, sender_id, client_msg_id, body, ciphertext, reply_to_seq)
-      VALUES (${orgId}, ${convId}, ${seq}, ${user.id}, ${clientMsgId}, ${body.body}, ${body.ciphertext ? tx.json(body.ciphertext) : null}, ${body.replyTo ?? null})`
+      INSERT INTO messages (org_id, conversation_id, seq, sender_id, client_msg_id, body, ciphertext, reply_to_seq, forwarded)
+      VALUES (${orgId}, ${convId}, ${seq}, ${user.id}, ${clientMsgId}, ${body.body}, ${body.ciphertext ? tx.json(body.ciphertext) : null}, ${body.replyTo ?? null}, ${body.forwarded})`
     if (attachmentIds.length) {
       // Seules ses propres pièces jointes, de cette conversation, pas encore utilisées : sinon tout est annulé.
       const linked = await tx`
