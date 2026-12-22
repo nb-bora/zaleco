@@ -33,3 +33,10 @@ export function lastSeenLabel(iso: string | null | undefined, now = new Date()):
   if (diff === 1) return `vu hier à ${time}`
   return `vu le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${time}`
 }
+
+/** Même état à partir des seuils déjà agrégés (liste des conversations) : `read` vaut null si la lecture est inconnue. */
+export function thresholdState(seq: number, delivered: number, read: number | null): ReceiptState {
+  if (read !== null && read >= seq) return 'read'
+  if (delivered >= seq) return 'delivered'
+  return 'sent'
+}

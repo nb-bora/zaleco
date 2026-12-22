@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { PRESENCE_TOUCH_MS } from '../../shared/utils/receipts'
 
 export const SESSION_COOKIE = 'zk_session'
 const PERSISTENT_DAYS = 30

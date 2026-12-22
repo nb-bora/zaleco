@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ONLINE_WINDOW_S } from '../../../../../../shared/utils/receipts'
 
 // Synchronisation par curseur : after=<seq> (nouveaux messages, ordre croissant),
 // before=<seq> (historique plus ancien) ou rien (les plus récents).

@@ -1,3 +1,5 @@
+import { ONLINE_WINDOW_S } from '../../../../../shared/utils/receipts'
+
 // Conversations de l'utilisateur dans l'organisation, les plus récentes d'abord.
 export default defineEventHandler(async (event) => {
   const orgId = uuidParam(event, 'orgId')
