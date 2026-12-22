@@ -41,6 +41,8 @@ export default defineEventHandler(async (event) => {
     const changedRows = q.sinceRev === undefined ? [] : await tx`${base} AND m.rev > ${q.sinceRev} ORDER BY m.rev ASC LIMIT 200`
     const changed = await hydrateMessages(tx, convId, user.id, changedRows.map(r => toMessage(r, mine)))
     const [c] = await tx`SELECT last_seq FROM conversations WHERE id = ${convId}`
-    return { messages: page, changed, hasMore, lastSeq: Number(c!.last_seq), lastReadSeq, rev }
+    // Les épinglés accompagnent chaque lecture (3 au plus) : le fil les affiche même si le message est plus ancien que la page chargée.
+    const pins = await loadPins(tx, convId, user.id)
+    return { messages: page, changed, hasMore, lastSeq: Number(c!.last_seq), lastReadSeq, rev, pins }
   })
 })

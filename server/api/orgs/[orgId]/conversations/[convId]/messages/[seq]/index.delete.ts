@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
 
     if (m.sender_id !== user.id) throw createError({ statusCode: 403, message: 'Vous ne pouvez supprimer pour tous que vos propres messages.', data: { code: 'NOT_AUTHOR' } })
     if (!m.deleted_at) {
-      await tx`UPDATE messages SET body = '', ciphertext = NULL, deleted_at = now(), deleted_by = ${user.id}, edited_at = NULL WHERE conversation_id = ${convId} AND seq = ${seq}`
+      await tx`UPDATE messages SET body = '', ciphertext = NULL, deleted_at = now(), deleted_by = ${user.id}, edited_at = NULL, pinned_at = NULL, pinned_by = NULL WHERE conversation_id = ${convId} AND seq = ${seq}`
       await tx`DELETE FROM attachments WHERE conversation_id = ${convId} AND message_seq = ${seq}`
       await tx`DELETE FROM message_reactions WHERE conversation_id = ${convId} AND message_seq = ${seq}`
       await bumpRev(tx, convId, seq)

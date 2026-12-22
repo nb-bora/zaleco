@@ -26,6 +26,25 @@ export async function withReplies<T extends { replyToSeq: number | null }>(tx: T
   return messages.map(m => ({ ...m, replyTo: m.replyToSeq === null ? null : (by.get(m.replyToSeq) ?? null) }))
 }
 
+// ---------------------------------------------------------------- messages épinglés
+export type PinnedMessage = ReplyPreview & { pinnedAt: string, pinnedBy: string | null }
+
+/** Messages épinglés de la conversation (les plus récemment épinglés d'abord), sauf ceux que j'ai supprimés pour moi. */
+export async function loadPins(tx: Tx, conversationId: string, userId: string): Promise<PinnedMessage[]> {
+  const rows = await tx`
+    SELECT m.seq, m.id, m.sender_id, u.display_name AS sender_name, left(m.body, 160) AS body, (m.ciphertext IS NOT NULL) AS encrypted, m.pinned_at, m.pinned_by,
+           (SELECT kind FROM attachments a WHERE a.conversation_id = m.conversation_id AND a.message_seq = m.seq ORDER BY a.created_at, a.id LIMIT 1) AS att
+      FROM messages m JOIN users u ON u.id = m.sender_id
+     WHERE m.conversation_id = ${conversationId} AND m.pinned_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.conversation_id = m.conversation_id AND h.message_seq = m.seq AND h.user_id = ${userId})
+     ORDER BY m.pinned_at DESC, m.seq DESC`
+  return rows.map(r => ({
+    seq: Number(r.seq), id: r.id as string, senderId: r.sender_id as string, senderName: r.sender_name as string,
+    body: r.body as string, encrypted: !!r.encrypted, deleted: false, attachment: (r.att as ReplyPreview['attachment']) ?? null,
+    pinnedAt: r.pinned_at as string, pinnedBy: (r.pinned_by as string | null) ?? null,
+  }))
+}
+
 // ---------------------------------------------------------------- réactions
 export interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
 

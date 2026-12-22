@@ -2,7 +2,7 @@
 import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiCheck, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
-  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare,
+  mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
@@ -11,7 +11,7 @@ interface ReplyPreview { seq: number, id: string, senderId: string, senderName: 
 interface ReactionGroup { emoji: string, count: number, mine: boolean, names: string[] }
 interface Msg { id: string, seq: number, senderId: string, senderName: string, clientMsgId: string, body: string, createdAt: string, attachments: Att[], ciphertext?: Envelope | null, undecryptable?: boolean, replyTo?: ReplyPreview | null, reactions?: ReactionGroup[], editedAt?: string | null, deletedAt?: string | null, hidden?: boolean, forwarded?: boolean }
 interface Outgoing { envelope?: Envelope, clientMsgId: string, body: string, attachments: Att[], createdAt: string, status: 'sending' | 'failed', error?: string, replyTo?: ReplyPreview | null }
-interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number }
+interface Page { messages: Msg[], changed?: Msg[], hasMore: boolean, lastSeq: number, lastReadSeq: number, rev: number, pins?: ReplyPreview[] }
 
 const route = useRoute()
 const session = useSession()
@@ -86,6 +86,7 @@ async function loadInitial() {
   try {
     const page = await api<Page>(`${base}/messages?limit=50`)
     messages.value = await openMsgs(page.messages)
+    pins.value = page.pins ?? []
     rev = page.rev
     hasMore.value = page.hasMore
     const firstUnread = page.messages.find(m => m.seq > page.lastReadSeq && m.senderId !== me.value)
@@ -134,6 +135,7 @@ async function sync() {
       const wasAtBottom = atBottom.value
       const added = merge(await openMsgs(page.messages))
       applyChanged(page.changed)
+      if (page.pins) pins.value = page.pins
       rev = Math.max(rev, page.rev)
       more = page.hasMore
       if (added || page.messages.length) {
@@ -315,6 +317,7 @@ async function confirmDelete(scope: 'me' | 'all') {
     const res = await api<{ message?: Msg }>(`${base}/messages/${m.seq}?scope=${scope}`, { method: 'DELETE' })
     if (scope === 'me') messages.value = messages.value.filter(x => x.seq !== m.seq)
     else applyChanged(res.message ? [res.message] : [])
+    pins.value = pins.value.filter(p => p.seq !== m.seq)
     if (editing.value?.seq === m.seq) cancelEdit()
     if (replyingTo.value?.seq === m.seq) cancelReply()
     del.open = false
@@ -327,12 +330,38 @@ async function confirmDelete(scope: 'me' | 'all') {
 }
 
 const flashSeq = ref<number | null>(null)
-function jumpTo(seq: number) {
+/** Va au message, en remontant l'historique si besoin (un message cité ou épinglé peut être très ancien). */
+async function jumpTo(seq: number) {
+  for (let i = 0; i < 40 && !document.getElementById(`m-${seq}`) && hasMore.value; i++) await loadOlder()
+  await nextTick()
   const el = document.getElementById(`m-${seq}`)
   if (!el) return
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   flashSeq.value = seq
   setTimeout(() => { if (flashSeq.value === seq) flashSeq.value = null }, 1600)
+}
+
+// ---------------------------------------------------------------- messages épinglés
+const pins = ref<ReplyPreview[]>([])
+const pinIdx = ref(0)
+const currentPin = computed(() => pins.value[Math.min(pinIdx.value, Math.max(0, pins.value.length - 1))] ?? null)
+const pinView = computed(() => (currentPin.value ? quoteView(currentPin.value) : null))
+const isPinned = (m: Msg | null) => !!m && pins.value.some(p => p.seq === m.seq)
+function openPin() {
+  const p = currentPin.value
+  if (!p) return
+  void jumpTo(p.seq)
+  pinIdx.value = (pinIdx.value + 1) % pins.value.length // un nouveau clic passe à l'épingle suivante
+}
+async function togglePin(m: Msg) {
+  actionError.value = null
+  try {
+    const res = await api<{ pins: ReplyPreview[] }>(`${base}/messages/${m.seq}/pin`, { method: isPinned(m) ? 'DELETE' : 'PUT' })
+    pins.value = res.pins
+    pinIdx.value = 0
+  } catch (e) {
+    actionError.value = errorMessage(e)
+  }
 }
 
 // ---------------------------------------------------------------- réactions
@@ -392,6 +421,7 @@ const menuItems = computed(() => {
   if (!m) return []
   const items: { key: string, label: string, icon: string, run: () => void }[] = []
   if (!m.deletedAt) items.push({ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) })
+  if (!m.deletedAt) items.push({ key: 'pin', label: isPinned(m) ? 'Détacher' : 'Épingler', icon: isPinned(m) ? mdiPinOff : mdiPin, run: () => void togglePin(m) })
   if (canForward(m)) items.push({ key: 'forward', label: 'Transférer', icon: mdiShare, run: () => startForward(m) })
   if (canEdit(m)) items.push({ key: 'edit', label: 'Modifier', icon: mdiPencilOutline, run: () => startEdit(m) })
   items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, run: () => askDelete(m) })
@@ -533,6 +563,15 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       </v-tooltip>
     </header>
 
+    <!-- Messages épinglés -->
+    <button v-if="pinView" type="button" class="zk-pinbar" :aria-label="`Message épinglé de ${pinView.who} : ${pinView.text}. Aller au message`" @click="openPin">
+      <v-icon :icon="mdiPin" size="18" class="zk-pinbar__icon" />
+      <span class="zk-pinbar__body">
+        <span class="zk-pinbar__who">{{ pins.length > 1 ? `Message épinglé ${Math.min(pinIdx, pins.length - 1) + 1}/${pins.length}` : 'Message épinglé' }} · {{ pinView.who }}</span>
+        <span class="zk-pinbar__text">{{ pinView.text }}</span>
+      </span>
+    </button>
+
     <!-- Fil -->
     <div ref="scroller" class="zk-thread__scroll" role="log" aria-live="polite" aria-label="Messages" @scroll.passive="onScroll">
       <div v-if="state === 'loading'" class="zk-thread__inner">
@@ -588,6 +627,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
                 <span v-else-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
                 <span v-else-if="r.m.body" class="zk-msg__text">{{ r.m.body }}</span>
                 <span class="zk-msg__meta">
+                  <v-icon v-if="isPinned(r.m)" :icon="mdiPin" size="12" class="zk-msg__pin" aria-label="Épinglé" />
                   <span v-if="r.m.editedAt && !r.m.deletedAt" class="zk-msg__edited" title="Ce message a été modifié">modifié</span>
                   <time :datetime="r.m.createdAt" :title="new Date(r.m.createdAt).toLocaleString('fr-FR')">{{ formatTime(r.m.createdAt) }}</time>
                   <v-icon v-if="r.mine" :icon="mdiCheck" size="13" aria-label="Envoyé" />
@@ -928,6 +968,16 @@ onBeforeUnmount(() => clearTimeout(readTimer))
   &.is-mine { border-color: rgba(var(--v-theme-primary), 0.7); background: rgba(var(--v-theme-primary), 0.14); }
   .zk-msg.is-mine & { background: rgba(255, 255, 255, 0.18); &.is-mine { border-color: rgba(255, 255, 255, 0.85); } }
   &__n { font-size: 0.74rem; font-weight: 600; }
+}
+.zk-msg__pin { opacity: 0.7; margin-right: 4px; transform: rotate(35deg); }
+.zk-pinbar {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 16px; cursor: pointer; z-index: 1;
+  background: rgb(var(--v-theme-surface)); border: 0; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); color: inherit;
+  &:hover { background: rgba(var(--v-theme-primary), 0.06); }
+  &__icon { color: rgb(var(--v-theme-primary)); flex: none; }
+  &__body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 10px; border-left: 3px solid rgb(var(--v-theme-primary)); }
+  &__who { font-size: 0.76rem; font-weight: 700; color: rgb(var(--v-theme-primary)); }
+  &__text { font-size: 0.84rem; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .zk-msg__fwd { display: flex; align-items: center; gap: 4px; font-size: 0.74rem; font-style: italic; opacity: 0.7; margin-bottom: 2px; }
 .zk-msg__gone { font-style: italic; opacity: 0.75; display: inline-flex; align-items: center; gap: 6px; }
