@@ -20,6 +20,11 @@ export default defineEventHandler(async (event) => {
 
   return withOrg(orgId, async (tx) => {
     const { lastReadSeq } = await assertParticipant(tx, convId, user.id)
+    // Lire cette conversation vaut remise de tout ce qu'elle contient.
+    await tx`
+      UPDATE conversation_members cm SET delivered_seq = c.last_seq
+        FROM conversations c
+       WHERE c.id = cm.conversation_id AND cm.conversation_id = ${convId} AND cm.user_id = ${user.id} AND cm.delivered_seq < c.last_seq`
     // La révision est lue AVANT les messages : une modification survenue entre les deux sera reprise au prochain appel.
     const [head] = await tx`SELECT last_rev FROM conversations WHERE id = ${convId}`
     const rev = Number(head!.last_rev)
@@ -43,6 +48,26 @@ export default defineEventHandler(async (event) => {
     const [c] = await tx`SELECT last_seq FROM conversations WHERE id = ${convId}`
     // Les épinglés accompagnent chaque lecture (3 au plus) : le fil les affiche même si le message est plus ancien que la page chargée.
     const pins = await loadPins(tx, convId, user.id)
-    return { messages: page, changed, hasMore, lastSeq: Number(c!.last_seq), lastReadSeq, rev, pins }
+    // Accusés des autres participants : la lecture n'est révélée que si les deux côtés partagent leurs confirmations.
+    const peers = await tx`
+      SELECT cm.user_id, u.display_name, cm.delivered_seq, cm.last_read_seq, u.share_receipts, u.share_presence, u.last_seen_at
+        FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+       WHERE cm.conversation_id = ${convId} AND cm.user_id <> ${user.id}
+       ORDER BY u.display_name`
+    const receipts = peers.map(p => ({
+      id: p.user_id as string,
+      name: p.display_name as string,
+      deliveredSeq: Number(p.delivered_seq),
+      readSeq: user.shareReceipts && p.share_receipts ? Number(p.last_read_seq) : null,
+    }))
+    const presence = peers.map(p => {
+      const shared = user.sharePresence && p.share_presence
+      return {
+        id: p.user_id as string,
+        online: !!(shared && p.last_seen_at && Date.now() - new Date(p.last_seen_at).getTime() < ONLINE_WINDOW_S * 1000),
+        lastSeenAt: shared ? (p.last_seen_at as string | null) : null,
+      }
+    })
+    return { messages: page, changed, hasMore, lastSeq: Number(c!.last_seq), lastReadSeq, rev, pins, receipts, presence }
   })
 })

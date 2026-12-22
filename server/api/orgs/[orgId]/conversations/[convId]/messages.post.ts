@@ -66,7 +66,7 @@ export default defineEventHandler(async (event) => {
       if (linked.length !== attachmentIds.length) attachmentError(400, 'BAD_ATTACHMENT', 'Une pièce jointe est introuvable ou déjà utilisée. Rajoutez-la puis réessayez.')
     }
     // L'expéditeur a forcément lu son propre message.
-    await tx`UPDATE conversation_members SET last_read_seq = ${seq} WHERE conversation_id = ${convId} AND user_id = ${user.id}`
+    await tx`UPDATE conversation_members SET last_read_seq = ${seq}, delivered_seq = ${seq} WHERE conversation_id = ${convId} AND user_id = ${user.id}`
     const [inserted] = await select(tx`AND m.seq = ${seq}`)
     return { message: (await hydrateMessages(tx, convId, user.id, [toMessage(inserted!, mine)]))[0]!, duplicate: false }
   })

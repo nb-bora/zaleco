@@ -11,6 +11,9 @@ export interface AuthUser {
   sessionId: string
   emailVerified: boolean
   timezone: string
+  /** Confidentialité : statut en ligne et confirmations de lecture (réciproques : qui les masque ne voit pas non plus ceux des autres). */
+  sharePresence: boolean
+  shareReceipts: boolean
 }
 
 /**
@@ -63,7 +66,7 @@ async function loadUser(event: H3Event): Promise<AuthUser> {
   if (!token || token.length > 100) throw createError({ statusCode: 401, message: 'Non authentifié' })
   const db = useDb()
   const [row] = await db`
-    SELECT s.id AS session_id, s.last_seen_at, u.id, u.email, u.display_name, u.email_verified_at, u.timezone
+    SELECT s.id AS session_id, s.last_seen_at, u.last_seen_at AS presence_at, u.share_presence, u.share_receipts, u.id, u.email, u.display_name, u.email_verified_at, u.timezone
       FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ${hashToken(token)} AND s.revoked_at IS NULL AND s.expires_at > now()`
   if (!row) {
@@ -73,7 +76,10 @@ async function loadUser(event: H3Event): Promise<AuthUser> {
   // Mise à jour de « dernière activité » au plus toutes les 5 minutes.
   if (Date.now() - new Date(row.last_seen_at).getTime() > 5 * 60_000)
     await db`UPDATE sessions SET last_seen_at = now() WHERE id = ${row.session_id}`
-  const user: AuthUser = { id: row.id, email: row.email, displayName: row.display_name, sessionId: row.session_id, emailVerified: !!row.email_verified_at, timezone: row.timezone }
+  // Présence : dernière activité du compte, au plus toutes les 20 s (n'importe quel appel authentifié compte).
+  if (!row.presence_at || Date.now() - new Date(row.presence_at).getTime() > PRESENCE_TOUCH_MS)
+    await db`UPDATE users SET last_seen_at = now() WHERE id = ${row.id}`
+  const user: AuthUser = { id: row.id, email: row.email, displayName: row.display_name, sessionId: row.session_id, emailVerified: !!row.email_verified_at, timezone: row.timezone, sharePresence: !!row.share_presence, shareReceipts: !!row.share_receipts }
   event.context.user = user
   return user
 }
