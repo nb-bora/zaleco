@@ -63,6 +63,10 @@ jobs:
       NUXT_LIVEKIT_API_KEY: ci-key
       NUXT_LIVEKIT_API_SECRET: ci-secret-ci-secret-ci-secret-1234
       NUXT_CRON_SECRET: ci-cron-secret
+      # Modification en ligne : les tests jouent eux-mêmes le rôle du serveur ONLYOFFICE sur ce port.
+      NUXT_PUBLIC_OFFICE_URL: http://localhost:3991
+      NUXT_OFFICE_JWT_SECRET: ci-office-secret-ci-office-secret-1234
+      OFFICE_TEST_FAKE: '1'
       # Pas de réseau externe en CI (DNS des domaines, base de mots de passe fuités) ; quota d'inscriptions relevé pour les tests.
       NUXT_INVITE_DNS_CHECK: 'false'
       NUXT_PWNED_CHECK: 'false'

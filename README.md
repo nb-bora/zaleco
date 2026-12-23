@@ -66,7 +66,8 @@ Légende : ✅ couvert par des tests automatisés · ⚠️ partiel (limite indi
 | Téléchargement en flux avec `Range`, aperçu (images, PDF, texte, audio, vidéo), 5 dernières versions conservées | ✅ |
 | Partage avec une personne, un groupe ou toute l'organisation (consulter ou modifier), hérité par le contenu des dossiers | ✅ |
 | Corbeille de 30 jours, quota par organisation et limite par personne | ✅ |
-| Modification en ligne (texte, tableur, présentation), commentaires, lien avec les discussions et les réunions | ❌ |
+| Création et modification en ligne à plusieurs (texte, tableur, présentation), une version par séance, conversion des anciens formats (`.doc`, `.xls`, `.ppt`, OpenDocument…) | ✅ avec un serveur [ONLYOFFICE](deploy/onlyoffice/README.md), masqué sinon ; lecture seule sur téléphone |
+| Lien des documents avec les discussions et les réunions | ❌ |
 
 > Les fichiers ne sont **pas** chiffrés de bout en bout : le serveur peut les lire. Les administrateurs voient la place occupée par chacun, pas ses fichiers privés.
 
@@ -90,7 +91,8 @@ Légende : ✅ couvert par des tests automatisés · ⚠️ partiel (limite indi
       │                         ▼                          ▼
       │                  PostgreSQL (Neon)           Fournisseur e-mail
       │
-      └── WebRTC / WebSocket ──► LiveKit (hébergé hors Vercel : connexions permanentes)
+      ├── WebRTC / WebSocket ──► LiveKit (hébergé hors Vercel : connexions permanentes)
+      └── WebSocket ───────────► ONLYOFFICE (facultatif, hébergé hors Vercel), qui échange les documents avec l'API
 ```
 
 - **SPA** (`ssr: false`) : l'application est authentifiée, le rendu se fait dans le navigateur.
@@ -137,6 +139,8 @@ Toute la configuration passe par des variables d'environnement. Le fichier [`.en
 | `NUXT_LIVEKIT_URL`, `NUXT_PUBLIC_LIVEKIT_URL` | Serveur LiveKit (`ws://` en local, `wss://` en production) | appels |
 | `NUXT_LIVEKIT_API_KEY`, `NUXT_LIVEKIT_API_SECRET` | Clés LiveKit | appels |
 | `NUXT_DRIVE_ORG_QUOTA_MB` | Espace « Fichiers » par organisation, en Mo (250 par défaut). À garder sous la limite de stockage de l'hébergeur PostgreSQL | — |
+| `NUXT_PUBLIC_OFFICE_URL`, `NUXT_OFFICE_JWT_SECRET` | Serveur de documents ONLYOFFICE et secret partagé ([installation](deploy/onlyoffice/README.md)). Vides = modification en ligne masquée | — |
+| `NUXT_OFFICE_CALLBACK_URL`, `NUXT_OFFICE_INTERNAL_URL` | Adresses entre serveurs, si elles diffèrent des adresses publiques | non |
 | `NUXT_CRON_SECRET` ou `CRON_SECRET` | Secret du cron de rappels (Vercel envoie `CRON_SECRET` lui-même) | production |
 | `NUXT_LOGIN_OTP` | `false` coupe le code de connexion par e-mail (secours uniquement) | non |
 | `NUXT_INVITE_TTL_HOURS`, `NUXT_INVITE_DNS_CHECK`, `NUXT_BLOCKED_EMAIL_DOMAINS` | Invitations : validité, contrôle MX, domaines bloqués en plus | non |
@@ -171,6 +175,8 @@ BASE_URL=http://localhost:3210 npm test
 | `tests/e2ee.test.mjs` | Chiffrement de bout en bout |
 | `tests/email-check.test.mjs` | Validation des adresses e-mail |
 | `tests/meetings*.test.mjs` | Planification, invitations, rappels, salles de groupe |
+| `tests/drive*.test.mjs` | Fichiers : droits, partages, envoi par morceaux, versions, corbeille, quotas |
+| `tests/office*.test.mjs` | Modification en ligne, avec un faux serveur ONLYOFFICE. `office.test.mjs` est ignoré sans `OFFICE_TEST_FAKE=1`, `NUXT_PUBLIC_OFFICE_URL` et `NUXT_OFFICE_JWT_SECRET` (mêmes valeurs pour le serveur et les tests) |
 | `tests/call-admission.test.mjs`, `tests/call-interactive.test.mjs` | Salle d'attente, modération, sondages, questions-réponses, présence |
 
 > ⚠️ **Utilisez une base dédiée aux tests.** Ils créent des comptes, des organisations et des réunions qu'ils ne nettoient pas toujours : sur votre base de développement, ils laissent des réunions « en cours » qui apparaissent dans l'interface.
@@ -217,6 +223,7 @@ Le test de fumée ([`scripts/smoke.mjs`](scripts/smoke.mjs)) vérifie que l'inte
 - `npm run db:migrate` **échoue** si une table d'organisation n'a pas de RLS forcée, si une vue n'est pas `security_invoker` ou si une fonction est `SECURITY DEFINER`.
 - Protection CSRF par contrôle d'origine ([`server/middleware/csrf.ts`](server/middleware/csrf.ts)) ; en-têtes de sécurité (CSP, HSTS, `X-Frame-Options`, etc.) définis dans `nuxt.config.ts`.
 - Jetons de réunion à durée courte, limités à une salle, droits de publication fixés par la politique de l'organisateur.
+- Modification en ligne : ONLYOFFICE ne reçoit que des adresses signées, propres à un document ; ses retours sont vérifiés deux fois (adresse et contenu) et ZALEKO ne télécharge que depuis le serveur configuré. Ce serveur fournit un script exécuté dans les pages de ZALEKO : il doit être administré par vous.
 - Journal d'audit en ajout seul : le rôle applicatif ne peut ni modifier ni supprimer ses lignes.
 
 ## Structure du dépôt

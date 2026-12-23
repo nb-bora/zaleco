@@ -1,0 +1,44 @@
+# Serveur de documents ONLYOFFICE pour ZALEKO, derrière Caddy (certificat HTTPS automatique).
+# Mode d'emploi : README.md de ce dossier.
+name: zaleko-onlyoffice
+
+services:
+  documents:
+    # Version fixée : la mise à jour se fait exprès, après essai (voir README).
+    image: onlyoffice/documentserver:10.0.0
+    restart: unless-stopped
+    # Laisse le temps d'enregistrer les documents ouverts avant l'arrêt.
+    stop_grace_period: 2m
+    environment:
+      JWT_ENABLED: 'true'
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET manquant dans .env}
+      # ZALEKO utilise l'API native ; WOPI reste fermé. Les adresses privées sont refusées (protection contre les requêtes détournées).
+      WOPI_ENABLED: 'false'
+      ALLOW_PRIVATE_IP_ADDRESS: 'false'
+      ALLOW_META_IP_ADDRESS: 'false'
+    volumes:
+      - donnees:/var/www/onlyoffice/Data
+      # Contient aussi les documents qui n'ont pas pu être renvoyés à ZALEKO : à ne pas supprimer sans vérifier.
+      - travail:/var/lib/onlyoffice
+      - journaux:/var/log/onlyoffice
+      # Polices supplémentaires (facultatif) : déposer les .ttf / .otf dans ./polices
+      - ./polices:/usr/share/fonts/truetype/custom:ro
+    # Pas de port publié : seul Caddy y accède.
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [documents]
+    ports: ['80:80', '443:443']
+    environment:
+      OFFICE_DOMAIN: ${OFFICE_DOMAIN:?OFFICE_DOMAIN manquant dans .env}
+      ZALEKO_ORIGIN: ${ZALEKO_ORIGIN:?ZALEKO_ORIGIN manquant dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificats:/data
+
+volumes:
+  donnees:
+  travail:
+  journaux:
+  certificats:

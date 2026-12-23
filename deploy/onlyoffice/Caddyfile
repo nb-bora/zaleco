@@ -1,0 +1,13 @@
+{$OFFICE_DOMAIN} {
+	encode gzip
+
+	# Pages d'accueil, d'exemple et d'administration : inutiles à ZALEKO, donc fermées.
+	@ferme path_regexp ^(/[0-9][^/]*)?/(welcome|example|info|internal|ai-proxy|admin)(/|$)
+	respond @ferme 404
+
+	# L'éditeur ne peut être affiché que dans ZALEKO.
+	header Content-Security-Policy "frame-ancestors {$ZALEKO_ORIGIN}"
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy documents:80
+}
