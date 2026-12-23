@@ -45,6 +45,8 @@ export default defineNuxtConfig({
       appUrl: '',
       // NUXT_PUBLIC_LIVEKIT_URL : adresse WebSocket du serveur média (ws://… en local, wss://… en production).
       livekitUrl: '',
+      // NUXT_PUBLIC_OFFICE_URL : adresse du serveur ONLYOFFICE vue par les navigateurs. Vide = modification en ligne désactivée.
+      officeUrl: '',
     },
     // NUXT_SMTP_URL (ex. smtp://localhost:1025 avec Mailpit, smtps://user:pass@hôte:465 en production)
     smtpUrl: '',
@@ -70,6 +72,11 @@ export default defineNuxtConfig({
     cronSecret: '',
     // Espace « Fichiers » : NUXT_DRIVE_ORG_QUOTA_MB, place par organisation (stockée dans PostgreSQL : à régler selon l'offre d'hébergement).
     driveOrgQuotaMb: 250,
+    // Serveur ONLYOFFICE : secret partagé (NUXT_OFFICE_JWT_SECRET) et, si les serveurs ne se voient pas à leurs adresses publiques,
+    // adresse d'ONLYOFFICE vue par ZALEKO (NUXT_OFFICE_INTERNAL_URL) et de ZALEKO vue par ONLYOFFICE (NUXT_OFFICE_CALLBACK_URL).
+    officeJwtSecret: '',
+    officeInternalUrl: '',
+    officeCallbackUrl: '',
     pwnedCheck: true,
     registerPerHour: 10,
   },

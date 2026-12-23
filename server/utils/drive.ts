@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import type { Tx } from './db'
-import { DRIVE_KEEP_VERSIONS, DRIVE_MAX_DEPTH, DRIVE_TRASH_DAYS, driveNameIssue, roleOfRank, splitName } from '../../shared/utils/drive'
+import { DRIVE_KEEP_VERSIONS, DRIVE_MAX_DEPTH, DRIVE_TRASH_DAYS, driveNameIssue, driveSize, freeName, roleOfRank, splitName } from '../../shared/utils/drive'
+import { OFFICE_MIME } from '../../shared/utils/office'
 import { BLOCKED_EXT, attachmentError, classifyUpload } from './attachments'
 
 // Espace « Fichiers » : droits, arborescence, quotas.
@@ -123,9 +125,7 @@ export async function sweepDrive(tx: Tx) {
 }
 
 const OFFICE: Record<string, string> = {
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  ...OFFICE_MIME,
   odt: 'application/vnd.oasis.opendocument.text',
   ods: 'application/vnd.oasis.opendocument.spreadsheet',
   odp: 'application/vnd.oasis.opendocument.presentation',
@@ -148,6 +148,26 @@ export function driveMime(head: Buffer, name: string): string {
   return mime
 }
 
+/** Crée un fichier dont le contenu est déjà en mémoire (document vierge, conversion). L'appelant détient le verrou et a vérifié la destination. */
+export async function createFile(tx: Tx, f: { orgId: string, parentId: string | null, userId: string, name: string, data: Buffer }): Promise<string> {
+  const mime = driveMime(f.data.subarray(0, 8192), f.name)
+  const name = freeName(f.name, await takenNames(tx, f.parentId, f.userId))
+  const id = randomUUID()
+  // La ligne de l'élément exige une version : on pose un identifiant provisoire, remplacé dans la même transaction.
+  await tx`INSERT INTO drive_items (org_id, id, kind, parent_id, name, owner_id, mime, size, version_id, updated_by)
+           VALUES (${f.orgId}, ${id}, 'file', ${f.parentId}, ${name}, ${f.userId}, ${mime}, ${f.data.length}, ${id}, ${f.userId})`
+  const version = await storeVersion(tx, { orgId: f.orgId, itemId: id, n: 1, mime, by: f.userId, data: f.data })
+  await tx`UPDATE drive_items SET version_id = ${version} WHERE id = ${id}`
+  return id
+}
+
+/** Refuse un ajout qui dépasserait le quota de l'organisation ou de la personne. */
+export async function assertRoom(tx: Tx, orgId: string, userId: string, bytes: number) {
+  const u = await driveUsage(tx, orgId, userId)
+  if (u.used + bytes > u.limit) attachmentError(507, 'ORG_QUOTA', `L'espace de l'organisation est plein (${driveSize(u.limit)}). Videz la corbeille ou supprimez des fichiers.`)
+  if (u.memberLimit && u.mine + bytes > u.memberLimit) attachmentError(507, 'MEMBER_QUOTA', `Vous avez atteint votre limite de stockage (${driveSize(u.memberLimit)}).`)
+}
+
 /** Ne garde que les dernières versions d'un fichier. */
 export const pruneVersions = (tx: Tx, itemId: string) =>
   tx`DELETE FROM drive_versions WHERE item_id = ${itemId} AND n <= (SELECT max(n) FROM drive_versions WHERE item_id = ${itemId}) - ${DRIVE_KEEP_VERSIONS}`
@@ -157,7 +177,9 @@ export async function listItems(tx: Tx, userId: string, where: ReturnType<Tx>, o
   const rows = await tx`
     SELECT i.*, drive_role(i.id, ${userId}) AS rank, o.display_name AS owner_name, a.updated_at AS owner_avatar, u.display_name AS updater_name,
            EXISTS (SELECT 1 FROM drive_shares s WHERE s.item_id = i.id) AS shared,
-           (SELECT count(*)::int FROM drive_items c WHERE c.parent_id = i.id AND c.trashed_at IS NULL) AS children
+           (SELECT count(*)::int FROM drive_items c WHERE c.parent_id = i.id AND c.trashed_at IS NULL) AS children,
+           (SELECT array_agg(e.display_name ORDER BY e.display_name) FROM drive_edit_sessions es JOIN users e ON e.id = ANY (es.users)
+             WHERE es.item_id = i.id AND es.updated_at > now() - make_interval(hours => ${SESSION_FRESH_HOURS})) AS editors
       FROM drive_items i
       JOIN users o ON o.id = i.owner_id
       LEFT JOIN users u ON u.id = i.updated_by
@@ -180,6 +202,8 @@ export function toDriveItem(r: Record<string, any>) {
     owner: { id: r.owner_id as string, name: r.owner_name as string, avatarUrl: avatarUrl(r.owner_id, r.owner_avatar) },
     shared: r.shared as boolean,
     children: r.children as number,
+    /** Personnes qui modifient ce document en ce moment. */
+    editors: (r.editors ?? []) as string[],
     versionId: r.version_id as string | null,
     updatedAt: r.updated_at as Date,
     updatedBy: (r.updater_name ?? null) as string | null,

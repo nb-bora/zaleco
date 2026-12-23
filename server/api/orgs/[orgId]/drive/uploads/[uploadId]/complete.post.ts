@@ -31,6 +31,8 @@ export default defineEventHandler(async (event) => {
       await tx`UPDATE drive_versions SET item_id = ${itemId}, n = ${Number(last!.n) + 1}, status = 'ready', mime = ${mime}, target = NULL, created_at = now() WHERE id = ${uploadId}`
       await tx`UPDATE drive_items SET version_id = ${uploadId}, mime = ${mime}, size = ${size}, updated_at = now(), updated_by = ${user.id} WHERE id = ${itemId}`
       await pruneVersions(tx, itemId)
+      // Le contenu a changé : la prochaine ouverture dans l'éditeur doit repartir de cette version.
+      await tx`DELETE FROM drive_edit_sessions WHERE item_id = ${itemId}`
     } else {
       const name = freeName(t.name, await takenNames(tx, t.parentId, user.id))
       const [r] = await tx`INSERT INTO drive_items (org_id, kind, parent_id, name, owner_id, mime, size, version_id, updated_by)

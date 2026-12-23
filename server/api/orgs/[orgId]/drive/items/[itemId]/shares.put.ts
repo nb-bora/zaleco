@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   const { user, role } = await requireMember(event, orgId)
   const { shares } = await parseBody(event, Body)
   const list = [...new Map(shares.map(s => [s.type === 'everyone' ? 'everyone' : `${s.type}:${s.id}`, s])).values()]
-  return withOrg(orgId, async (tx) => {
+  const result = await withOrg(orgId, async (tx) => {
     await lockDrive(tx, orgId)
     const it = await requireItem(tx, id, user.id, OWNER)
     const users = list.flatMap(s => (s.type === 'user' ? [s.id] : []))
@@ -38,4 +38,6 @@ export default defineEventHandler(async (event) => {
     await audit(tx, { orgId, actorId: user.id, action: 'drive.share', target: id, meta: { accesses: list.length, everyone: list.some(s => s.type === 'everyone') } })
     return { shares: await driveShares(tx, id) }
   })
+  await dropLostEditors(orgId, id)
+  return result
 })

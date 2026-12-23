@@ -27,13 +27,15 @@ export default defineEventHandler(async (event) => {
     await requireTargetFolder(tx, parentId, user.id)
     const same = await itemNamed(tx, parentId, user.id, name)
     if (same && (b.mode === 'ask' || (b.mode === 'replace' && same.kind === 'folder'))) nameTaken(same)
-    if (same && b.mode === 'replace') await requireItem(tx, same.id, user.id, EDITOR)
+    if (same && b.mode === 'replace') {
+      await requireItem(tx, same.id, user.id, EDITOR)
+      const editors = await currentEditors(tx, same.id)
+      if (editors.length) attachmentError(409, 'EDITING', `« ${same.name} » est en cours de modification par ${editors.join(', ')}. Réessayez quand le document sera fermé.`)
+    }
 
     const [recent] = await tx`SELECT count(*)::int AS n FROM drive_versions WHERE created_by = ${user.id} AND created_at > now() - interval '1 hour'`
     if (recent!.n >= UPLOADS_PER_HOUR) attachmentError(429, 'RATE_LIMIT', 'Trop de fichiers envoyés en peu de temps. Réessayez dans un moment.')
-    const u = await driveUsage(tx, orgId, user.id)
-    if (u.used + b.size > u.limit) attachmentError(507, 'ORG_QUOTA', `L'espace de l'organisation est plein (${driveSize(u.limit)}). Videz la corbeille ou supprimez des fichiers.`)
-    if (u.memberLimit && u.mine + b.size > u.memberLimit) attachmentError(507, 'MEMBER_QUOTA', `Vous avez atteint votre limite de stockage (${driveSize(u.memberLimit)}).`)
+    await assertRoom(tx, orgId, user.id, b.size)
 
     const target = { parentId, name, mode: b.mode }
     const [v] = await tx`INSERT INTO drive_versions (org_id, size, target, created_by) VALUES (${orgId}, ${b.size}, ${tx.json(target)}, ${user.id}) RETURNING id`

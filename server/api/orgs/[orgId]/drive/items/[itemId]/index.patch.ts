@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
   const id = uuidParam(event, 'itemId')
   const { user } = await requireMember(event, orgId)
   const b = await parseBody(event, Body)
-  return withOrg(orgId, async (tx) => {
+  const item = await withOrg(orgId, async (tx) => {
     await lockDrive(tx, orgId)
     let it = await requireItem(tx, id, user.id, EDITOR)
 
@@ -40,4 +40,7 @@ export default defineEventHandler(async (event) => {
     }
     return driveItem(tx, id, user.id)
   })
+  if (b.name !== undefined) await renameInEditors(orgId, id, item.name)
+  if (b.parentId !== undefined) await dropLostEditors(orgId, id)
+  return item
 })

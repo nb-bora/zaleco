@@ -4,6 +4,8 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 export default defineEventHandler((event) => {
   if (SAFE.has(event.method) || !event.path.startsWith('/api/')) return
+  // Appel de serveur à serveur (éditeur de documents) : pas d'Origin ni de cookie. Cette route s'authentifie par jeton signé et ignore les sessions.
+  if (event.path.split('?')[0] === '/api/office/callback') return
   const origin = getHeader(event, 'origin')
   if (!origin) throw createError({ statusCode: 403, message: 'Origine manquante' })
   let host: string

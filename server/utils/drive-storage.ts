@@ -32,3 +32,12 @@ export async function* readRange(orgId: string, versionId: string, start: number
     yield r.part as Buffer
   }
 }
+
+/** Enregistre d'un coup le contenu complet d'une version (document créé, converti ou renvoyé par l'éditeur). */
+export async function storeVersion(tx: Tx, v: { orgId: string, itemId: string, n: number, mime: string, by: string, data: Buffer, editKey?: string | null }): Promise<string> {
+  const [r] = await tx`INSERT INTO drive_versions (org_id, item_id, n, status, size, received, mime, created_by, edit_key)
+                       VALUES (${v.orgId}, ${v.itemId}, ${v.n}, 'ready', ${v.data.length}, ${v.data.length}, ${v.mime}, ${v.by}, ${v.editKey ?? null}) RETURNING id`
+  const id = r!.id as string
+  for (let n = 0; n < chunkCount(v.data.length); n++) await putChunk(tx, v.orgId, id, n, v.data.subarray(n * DRIVE_CHUNK_BYTES, (n + 1) * DRIVE_CHUNK_BYTES))
+  return id
+}
