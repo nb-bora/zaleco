@@ -55,6 +55,7 @@ const BY_EXT: Record<string, DriveType> = {
   doc: 'word', docx: 'word', odt: 'word', rtf: 'word', dotx: 'word',
   xls: 'excel', xlsx: 'excel', ods: 'excel', csv: 'excel', tsv: 'excel', xltx: 'excel',
   ppt: 'powerpoint', pptx: 'powerpoint', odp: 'powerpoint', potx: 'powerpoint',
+  txt: 'text', md: 'text', log: 'text', json: 'text',
   zip: 'archive', rar: 'archive', '7z': 'archive', gz: 'archive', tar: 'archive',
 }
 /** Famille d'un élément, pour l'icône et le libellé. Le type détecté par le serveur passe avant l'extension. */

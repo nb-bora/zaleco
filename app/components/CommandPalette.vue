@@ -5,7 +5,7 @@ import {
   mdiMagnify, mdiHomeOutline, mdiChatOutline, mdiVideoOutline, mdiDoorOpen, mdiCogOutline, mdiCalendarMonthOutline,
   mdiVideoPlusOutline, mdiCalendarPlus, mdiChatPlusOutline, mdiAccountPlusOutline, mdiWeatherNight, mdiWhiteBalanceSunny,
   mdiLogout, mdiAccountGroupOutline, mdiAccountOutline, mdiShieldLockOutline, mdiCalendarClock, mdiDomain, mdiLoginVariant,
-  mdiKeyboardReturn, mdiArrowUp, mdiArrowDown,
+  mdiKeyboardReturn, mdiArrowUp, mdiArrowDown, mdiFolderOutline,
 } from '@mdi/js'
 import { useTheme } from 'vuetify'
 import { matchScore, meetingCodeIn } from '../../shared/utils/search'
@@ -78,6 +78,7 @@ const base = computed<Item[]>(() => {
     { id: 'p-chats', group: 'Pages', label: 'Discussions', keywords: 'messages conversations chat', icon: mdiChatOutline, run: go('/discussions') },
     { id: 'p-meet', group: 'Pages', label: 'Réunions', sub: 'À venir', keywords: 'visio appels agenda', icon: mdiVideoOutline, run: go('/reunions') },
     { id: 'p-cal', group: 'Pages', label: 'Calendrier', sub: 'Réunions', keywords: 'agenda semaine mois planning', icon: mdiCalendarMonthOutline, run: go('/reunions?onglet=calendrier') },
+    { id: 'p-files', group: 'Pages', label: 'Fichiers', keywords: 'documents dossiers word excel powerpoint pdf partage corbeille stockage envoyer', icon: mdiFolderOutline, run: go('/fichiers') },
     { id: 'p-rooms', group: 'Pages', label: 'Salles et ressources', keywords: 'bâtiments équipements réserver salle', icon: mdiDoorOpen, run: go('/ressources') },
     { id: 'p-profile', group: 'Pages', label: 'Mon profil', sub: 'Paramètres', keywords: 'nom photo fuseau compte', icon: mdiAccountOutline, run: go('/parametres?onglet=profil') },
     { id: 'p-agenda', group: 'Pages', label: 'Préférences d\'agenda', sub: 'Paramètres', keywords: 'lieu de travail statut absence groupes marge', icon: mdiCalendarClock, run: go('/parametres?onglet=agenda') },

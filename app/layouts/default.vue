@@ -3,7 +3,7 @@ import {
   mdiChatOutline, mdiChat, mdiCogOutline, mdiCog, mdiHomeOutline, mdiHome,
   mdiWeatherNight, mdiWhiteBalanceSunny, mdiLogout, mdiCheck, mdiUnfoldMoreHorizontal,
   mdiWifiOff, mdiPlus, mdiAccountGroupOutline, mdiShieldLockOutline, mdiCheckDecagram, mdiVideoOutline, mdiVideo, mdiDoorOpen,
-  mdiMagnify,
+  mdiMagnify, mdiFolderOutline, mdiFolder,
 } from '@mdi/js'
 import { useDisplay, useTheme } from 'vuetify'
 
@@ -22,9 +22,12 @@ const nav = computed(() => [
   { to: '/', label: 'Accueil', icon: mdiHomeOutline, active: mdiHome, exact: true, badge: 0 },
   { to: '/discussions', label: 'Discussions', icon: mdiChatOutline, active: mdiChat, exact: false, badge: convs.totalUnread.value },
   { to: '/reunions', label: 'Réunions', icon: mdiVideoOutline, active: mdiVideo, exact: false, badge: 0 },
+  { to: '/fichiers', label: 'Fichiers', icon: mdiFolderOutline, active: mdiFolder, exact: false, badge: 0 },
   { to: '/ressources', label: 'Salles', icon: mdiDoorOpen, active: mdiDoorOpen, exact: false, badge: 0 },
   { to: '/parametres', label: 'Paramètres', icon: mdiCogOutline, active: mdiCog, exact: false, badge: 0 },
 ])
+// Téléphone : cinq entrées au plus tiennent dans la barre du bas ; Paramètres reste accessible par la photo de profil.
+const bottomNav = computed(() => nav.value.filter(i => i.to !== '/parametres'))
 const isActive = (item: { to: string, exact: boolean }) => (item.exact ? route.path === item.to : route.path.startsWith(item.to))
 
 const isDark = computed(() => theme.global.current.value.dark)
@@ -197,7 +200,7 @@ usePolling(() => convs.refresh(), 8000)
 
   <!-- Navigation basse (mobile) -->
   <v-bottom-navigation v-if="mobile && !inThread" grow :height="64" color="primary" class="zk-bottom" border="t" elevation="0">
-    <v-btn v-for="item in nav" :key="item.to" :to="item.to" :exact="item.exact" :value="item.to" :aria-label="item.label">
+    <v-btn v-for="item in bottomNav" :key="item.to" :to="item.to" :exact="item.exact" :value="item.to" :aria-label="item.label">
       <v-badge :model-value="item.badge > 0" :content="item.badge > 99 ? '99+' : item.badge" color="secondary" floating>
         <v-icon :icon="isActive(item) ? item.active : item.icon" />
       </v-badge>
@@ -207,6 +210,7 @@ usePolling(() => convs.refresh(), 8000)
 
   <NewOrgDialog v-model="newOrgDialog" />
   <CommandPalette />
+  <DriveUploadTray />
 </template>
 
 <style scoped lang="scss">
@@ -331,7 +335,7 @@ usePolling(() => convs.refresh(), 8000)
   }
   &__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
   &__name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  &__meta { font-size: 0.72rem; color: rgba(var(--v-theme-on-surface), 0.55); }
+  &__meta { font-size: 0.72rem; color: rgba(var(--v-theme-on-surface), 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 .zk-orgmenu {
@@ -422,6 +426,6 @@ usePolling(() => convs.refresh(), 8000)
 .zk-bottom {
   background: rgb(var(--v-theme-surface)) !important;
   padding-bottom: env(safe-area-inset-bottom);
-  :deep(.v-btn) { font-size: 0.7rem; letter-spacing: 0; }
+  :deep(.v-btn) { min-width: 0; padding: 0 2px; font-size: 0.7rem; letter-spacing: 0; }
 }
 </style>

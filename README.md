@@ -58,6 +58,18 @@ Légende : ✅ couvert par des tests automatisés · ⚠️ partiel (limite indi
 | Enregistrement (organisateur, indicateur REC pour tous, lecture et téléchargement) | ⚠️ montage dans le navigateur de l'organisateur : perdu s'il se déconnecte, plafond 1 Go, WebM sans index de position |
 | Présence des participants | ✅ |
 
+### Fichiers
+
+| Fonction | État |
+|---|---|
+| Dossiers, envoi de fichiers et de dossiers (50 Mo par fichier, morceaux de 3 Mo, reprise après coupure), glisser-déposer | ✅ |
+| Téléchargement en flux avec `Range`, aperçu (images, PDF, texte, audio, vidéo), 5 dernières versions conservées | ✅ |
+| Partage avec une personne, un groupe ou toute l'organisation (consulter ou modifier), hérité par le contenu des dossiers | ✅ |
+| Corbeille de 30 jours, quota par organisation et limite par personne | ✅ |
+| Modification en ligne (texte, tableur, présentation), commentaires, lien avec les discussions et les réunions | ❌ |
+
+> Les fichiers ne sont **pas** chiffrés de bout en bout : le serveur peut les lire. Les administrateurs voient la place occupée par chacun, pas ses fichiers privés.
+
 ### Transverse
 
 | Fonction | État |
@@ -124,6 +136,7 @@ Toute la configuration passe par des variables d'environnement. Le fichier [`.en
 | `NUXT_MAIL_FROM`, `NUXT_MAIL_REPLY_TO` | Expéditeur affiché, adresse de réponse | `FROM` |
 | `NUXT_LIVEKIT_URL`, `NUXT_PUBLIC_LIVEKIT_URL` | Serveur LiveKit (`ws://` en local, `wss://` en production) | appels |
 | `NUXT_LIVEKIT_API_KEY`, `NUXT_LIVEKIT_API_SECRET` | Clés LiveKit | appels |
+| `NUXT_DRIVE_ORG_QUOTA_MB` | Espace « Fichiers » par organisation, en Mo (250 par défaut). À garder sous la limite de stockage de l'hébergeur PostgreSQL | — |
 | `NUXT_CRON_SECRET` ou `CRON_SECRET` | Secret du cron de rappels (Vercel envoie `CRON_SECRET` lui-même) | production |
 | `NUXT_LOGIN_OTP` | `false` coupe le code de connexion par e-mail (secours uniquement) | non |
 | `NUXT_INVITE_TTL_HOURS`, `NUXT_INVITE_DNS_CHECK`, `NUXT_BLOCKED_EMAIL_DOMAINS` | Invitations : validité, contrôle MX, domaines bloqués en plus | non |
@@ -234,6 +247,7 @@ vercel.json               cron et réglages Vercel
 
 ## Limites connues
 
+- **Fichiers dans PostgreSQL.** Leur contenu occupe la même base que le reste de l'application : c'est gratuit mais limité par l'offre d'hébergement. Tous les accès aux octets passent par `server/utils/drive-storage.ts`, à réécrire pour utiliser un stockage objet.
 - **Pièces jointes et Vercel.** Elles sont lues en entier par la fonction puis stockées dans PostgreSQL. Vercel limite la taille du corps d'une requête (environ 4,5 Mo, à confirmer dans leur documentation) : les fichiers plus gros que cette limite échoueront en production malgré le plafond de 10 Mo du code. Solution prévue : un stockage objet avec envoi direct depuis le navigateur.
 - **Typecheck.** `npm run typecheck` échoue actuellement pour une raison d'outillage (le plugin Volar de `vue-router` ne se charge pas avec la version de `vue-tsc`), pas à cause du code. Il est informatif dans le CI.
 - **Enregistrement** : voir le tableau des fonctionnalités.
