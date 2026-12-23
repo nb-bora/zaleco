@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide d'utilisation de ZALEKO</title>
+<meta name="description" content="Comptes, discussions, appels, réunions, salles, fichiers et paramètres : tout ZALEKO expliqué pas à pas, avec captures et vidéos.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>if (location.protocol !== 'file:' && !/\/(index\.html)?$/.test(location.pathname)) location.replace(location.pathname + '/' + location.hash)</script>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<a class="skip" href="#bienvenue">Aller au contenu</a>
+<header class="top">
+<button class="btn" id="menu" type="button" aria-expanded="false" aria-controls="toc">Sommaire</button>
+<a class="logo" href="#haut"><img src="logo.svg" alt="ZALEKO"><b>ZALEKO</b> <span>Guide</span></a>
+<div class="search" role="search"><input id="q" type="search" placeholder="Rechercher dans le guide" aria-label="Rechercher dans le guide" autocomplete="off"><ul class="results" hidden></ul></div>
+<button class="btn" id="theme" type="button">Thème sombre</button>
+<a class="btn main app" href="/">Ouvrir ZALEKO</a>
+</header>
+<div class="wrap" id="haut">
+<nav class="toc" id="toc" aria-label="Sommaire"><ol>
+<li><a href="#bienvenue">Bienvenue</a><ol><li><a href="#cinq-minutes">L'essentiel en cinq étapes</a></li><li><a href="#lire-guide">Comment lire ce guide</a></li><li><a href="#materiel">Ce qu'il vous faut</a></li></ol></li>
+<li><a href="#compte">Compte et connexion</a><ol><li><a href="#creer-compte">Créer un compte</a></li><li><a href="#se-connecter">Se connecter</a></li><li><a href="#mot-de-passe-oublie">Mot de passe oublié</a></li></ol></li>
+<li><a href="#interface">Découvrir l'interface</a><ol><li><a href="#reperes">Se repérer</a></li><li><a href="#recherche">Aller partout avec Ctrl + K</a></li><li><a href="#themes">Thème clair, thème sombre et téléphone</a></li><li><a href="#page-accueil">Ce que montre l'accueil</a></li></ol></li>
+<li><a href="#organisation">Organisation et membres</a><ol><li><a href="#organisations">Créer une organisation ou en changer</a></li><li><a href="#inviter">Inviter des collègues</a></li><li><a href="#accepter">Répondre à une invitation</a></li><li><a href="#roles">Les rôles</a></li><li><a href="#reprendre-agenda">Reprendre l'agenda d'un membre</a></li></ol></li>
+<li><a href="#discussions">Discussions</a><ol><li><a href="#liste-discussions">La liste des discussions</a></li><li><a href="#nouvelle-discussion">Commencer une discussion</a></li><li><a href="#conversation">L'écran d'une conversation</a></li><li><a href="#repondre">Répondre, réagir, modifier</a></li><li><a href="#coches">Comprendre les coches</a></li><li><a href="#pieces-jointes">Pièces jointes et messages vocaux</a></li><li><a href="#traduire">Traduire un message</a></li><li><a href="#chiffrement">Discussions chiffrées de bout en bout</a></li></ol></li>
+<li><a href="#appels">Appels</a><ol><li><a href="#appeler">Appeler depuis une discussion</a></li></ol></li>
+<li><a href="#reunions">Réunions</a><ol><li><a href="#page-reunions">La page Réunions</a></li><li><a href="#planifier">Planifier une réunion</a></li><li><a href="#repeter">Répéter une réunion</a></li><li><a href="#repondre-invitation">Répondre à une invitation</a></li><li><a href="#calendrier">Le calendrier</a></li><li><a href="#details">Ordre du jour, compte rendu et annulation</a></li></ol></li>
+<li><a href="#en-reunion">Pendant la réunion</a><ol><li><a href="#entrer">Entrer dans la réunion</a></li><li><a href="#commandes">Les commandes</a></li><li><a href="#discussion-reunion">Discuter par écrit</a></li><li><a href="#sondages">Sondages et questions</a></li><li><a href="#animer">Animer : les outils de l'organisateur</a></li><li><a href="#salles-de-groupe">Salles de groupe</a></li><li><a href="#enregistrer">Enregistrer la réunion</a></li></ol></li>
+<li><a href="#salles">Salles et ressources</a><ol><li><a href="#trouver-salle">Trouver une salle</a></li><li><a href="#ajouter-salle">Ajouter une salle</a></li><li><a href="#regles">Les règles de réservation</a></li><li><a href="#demandes">Traiter les demandes</a></li><li><a href="#statistiques">Statistiques et import CSV</a></li></ol></li>
+<li><a href="#fichiers">Fichiers</a><ol><li><a href="#page-fichiers">La page Fichiers</a></li><li><a href="#envoyer-fichier">Envoyer et partager</a></li><li><a href="#ranger">Ranger, retrouver, supprimer</a></li><li><a href="#stockage">L'espace de stockage</a></li></ol></li>
+<li><a href="#parametres">Paramètres</a><ol><li><a href="#profil">Profil</a></li><li><a href="#confidentialite">Confidentialité et fond des discussions</a></li><li><a href="#abonnement">Voir ses réunions dans un autre agenda</a></li><li><a href="#reglages-agenda">Agenda</a></li><li><a href="#lieu">Où je travaille et mes statuts</a></li><li><a href="#agendas-groupe">Agendas de groupe</a></li><li><a href="#agenda-organisation">Agenda de l'organisation</a></li><li><a href="#securite">Appareils et sécurité</a></li></ol></li>
+<li><a href="#emails">Les e-mails de ZALEKO</a></li>
+<li><a href="#raccourcis">Raccourcis clavier</a></li>
+<li><a href="#limites">Limites et chiffres utiles</a></li>
+<li><a href="#confidentialite-donnees">Qui peut voir quoi</a></li>
+<li><a href="#depannage">Dépannage</a></li>
+</ol></nav>
+<main>
+<header class="hero"><h1>Guide d'utilisation de ZALEKO</h1><p>De la création du compte à l'animation d'une réunion : chaque fonction, pas à pas.</p></header>
+<section id="bienvenue">
+<h2>Bienvenue</h2>
+<p class="lead">ZALEKO réunit au même endroit les discussions, les appels, les réunions, les salles et les fichiers de votre organisation. Ce guide montre chaque écran et chaque bouton, avec des captures et de courtes vidéos.</p>
+<p>Vous débutez ? Suivez les cinq étapes ci-dessous. Vous cherchez un point précis ? Utilisez la recherche ou le sommaire.</p>
+<h3 id="cinq-minutes">L'essentiel en cinq étapes</h3>
+<ol class="steps">
+<li><b>Créez votre compte</b> avec votre nom, votre e-mail et un mot de passe, puis recopiez le code reçu par e-mail. <a href="#creer-compte">Voir comment</a></li>
+<li><b>Rejoignez ou créez une organisation.</b> C'est l'espace partagé avec vos collègues. <a href="#organisations">Voir comment</a></li>
+<li><b>Écrivez à quelqu'un</b> depuis <b>Discussions</b>. <a href="#nouvelle-discussion">Voir comment</a></li>
+<li><b>Appelez</b> en un clic, ou <b>planifiez une réunion</b> avec invités et salle. <a href="#planifier">Voir comment</a></li>
+<li><b>Rangez et partagez vos documents</b> dans <b>Fichiers</b>. <a href="#fichiers">Voir comment</a></li>
+</ol>
+<h3 id="lire-guide">Comment lire ce guide</h3>
+<ul>
+<li>Les pastilles orange numérotées sur les captures renvoient à la liste placée juste dessous.</li>
+<li>Cliquez sur une image pour l'agrandir. Les vidéos n'ont pas de son : l'explication s'affiche sous l'image.</li>
+<li>Les personnes et l'entreprise « Atelier Kora » sont fictives.</li>
+</ul>
+<h3 id="materiel">Ce qu'il vous faut</h3>
+<ul>
+<li>Un navigateur récent, sur ordinateur ou téléphone. Il n'y a rien à installer.</li>
+<li>Pour les appels : un micro, et une caméra si vous voulez être vu. L'adresse du site doit commencer par <b>https</b>, sinon le navigateur bloque la caméra et le micro.</li>
+</ul>
+<p class="note warn">ZALEKO est en version 0.1. Il n'existe pas encore d'application mobile ni de notifications : gardez la page ouverte pour voir arriver les messages. Les réunions, elles, sont rappelées par e-mail.</p>
+</section>
+
+<section id="compte">
+<h2>Compte et connexion</h2>
+<h3 id="creer-compte">Créer un compte</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="824" poster="media/v-creer-un-compte.webp" src="media/creer-un-compte.mp4" aria-label="Créer un compte, du formulaire au code reçu par e-mail"></video><figcaption><b>Vidéo, 41 s.</b> Créer un compte, du formulaire au code reçu par e-mail</figcaption></figure>
+<ol class="steps">
+<li>Sur la page de connexion, cliquez sur <b>Créer un compte</b>.</li>
+<li>Indiquez votre <b>nom complet</b> : c'est lui que vos collègues verront.</li>
+<li>Saisissez votre <b>adresse e-mail</b>.</li>
+<li>Choisissez un <b>mot de passe</b>. Les trois points de contrôle doivent passer au vert.</li>
+<li>Cliquez sur <b>Créer mon compte</b>.</li>
+<li>Recopiez le <b>code à 6 chiffres</b> reçu par e-mail. Il est valable 15 minutes.</li>
+</ol>
+<figure><button type="button"><img src="media/inscription.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Les trois règles du mot de passe sont vérifiées pendant la saisie."></button><figcaption>Les trois règles du mot de passe sont vérifiées pendant la saisie.</figcaption></figure>
+<h4>Les règles du mot de passe</h4>
+<ul>
+<li>Au moins 10 caractères.</li>
+<li>Ni votre nom, ni votre adresse e-mail.</li>
+<li>Difficile à deviner : une suite de mots inattendus fonctionne très bien.</li>
+<li>Absent des fuites de données connues. Seule une empreinte partielle est comparée : votre mot de passe n'est jamais transmis.</li>
+</ul>
+<p class="note">Pas de code reçu ? Regardez dans les courriers indésirables. Vous pouvez en demander un nouveau après une minute, dans la limite de 5 par heure. Après 5 essais faux, il faut un nouveau code.</p>
+<p>Votre compte s'ouvre sur un <b>espace personnel</b>, dont vous êtes seul membre. Vous pouvez l'utiliser tout de suite, ou <a href="#organisations">créer une organisation</a>.</p>
+
+<h3 id="se-connecter">Se connecter</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="824" poster="media/v-se-connecter.webp" src="media/se-connecter.mp4" aria-label="Se connecter en trois étapes"></video><figcaption><b>Vidéo, 33 s.</b> Se connecter en trois étapes</figcaption></figure>
+<ol class="steps">
+<li>Saisissez votre <b>adresse e-mail</b>, puis <b>Continuer</b>.</li>
+<li>Saisissez votre <b>mot de passe</b>.</li>
+<li>Recopiez le <b>code à 6 chiffres</b> envoyé par e-mail. Il est valable <b>2 minutes</b>.</li>
+</ol>
+<div class="duo"><figure><button type="button"><img src="media/connexion-email.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Première étape : votre adresse."></button><figcaption>Première étape : votre adresse.</figcaption></figure><figure><button type="button"><img src="media/connexion-mot-de-passe.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Deuxième étape : votre mot de passe."></button><figcaption>Deuxième étape : votre mot de passe.</figcaption></figure></div>
+<figure><button type="button"><img src="media/connexion-code.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Le code est demandé à chaque connexion : votre mot de passe seul ne suffit pas."></button><figcaption>Le code est demandé à chaque connexion : votre mot de passe seul ne suffit pas.</figcaption></figure>
+<p>Cochez <b>Rester connecté sur cet appareil</b> pour ne pas recommencer pendant 30 jours. Sinon, la session dure 12 heures. Ne cochez pas cette case sur un ordinateur partagé.</p>
+<p>Après 5 mots de passe faux de suite, la connexion est bloquée 15 minutes pour cette adresse.</p>
+
+<h3 id="mot-de-passe-oublie">Mot de passe oublié</h3>
+<ol class="steps">
+<li>À l'étape du mot de passe, cliquez sur <b>Mot de passe oublié</b>.</li>
+<li>Saisissez votre adresse e-mail.</li>
+<li>Ouvrez le lien reçu. Il est valable 30 minutes et ne sert qu'une fois.</li>
+<li>Choisissez un nouveau mot de passe. Toutes vos autres sessions sont fermées.</li>
+</ol>
+<figure><button type="button"><img src="media/mot-de-passe-oublie.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="La demande de lien."></button><figcaption>La demande de lien.</figcaption></figure>
+<div class="duo"><figure><button type="button"><img src="media/mot-de-passe-oublie-envoye.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Le lien part à l'adresse indiquée."></button><figcaption>Le lien part à l'adresse indiquée.</figcaption></figure><figure><button type="button"><img src="media/reinitialisation.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Le nouveau mot de passe suit les mêmes règles."></button><figcaption>Le nouveau mot de passe suit les mêmes règles.</figcaption></figure></div>
+</section>
+
+<section id="interface">
+<h2>Découvrir l'interface</h2>
+<h3 id="reperes">Se repérer</h3>
+<figure><button type="button"><img src="media/accueil.webp" width="2040" height="1275" loading="lazy" decoding="async" alt="L'écran d'accueil."></button><figcaption>L'écran d'accueil.</figcaption></figure>
+<ol class="legend">
+<li><b>Menu principal</b> : Accueil, Discussions, Réunions, Fichiers, Salles, Paramètres. La pastille indique les messages non lus. L'icône de lune, en bas, change le thème.</li>
+<li><b>Organisation active</b> : cliquez pour en changer, en créer une ou gérer les membres.</li>
+<li><b>Recherche</b> : trouve une page, une personne, une discussion, une réunion ou une salle.</li>
+<li><b>Actions rapides</b> : démarrer ou planifier une réunion, écrire à quelqu'un, rejoindre avec un code.</li>
+</ol>
+<div class="duo"><figure><button type="button"><img src="media/menu-organisation.webp" width="2040" height="1275" loading="lazy" decoding="async" alt="Le menu des organisations, en haut à gauche."></button><figcaption>Le menu des organisations, en haut à gauche.</figcaption></figure><figure><button type="button"><img src="media/menu-profil.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Le menu du profil, en haut à droite."></button><figcaption>Le menu du profil, en haut à droite.</figcaption></figure></div>
+
+<h3 id="recherche">Aller partout avec Ctrl + K</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="864" poster="media/v-palette-de-commandes.webp" src="media/palette-de-commandes.mp4" aria-label="La recherche rapide"></video><figcaption><b>Vidéo, 16 s.</b> La recherche rapide</figcaption></figure>
+<figure><button type="button"><img src="media/palette.webp" width="2040" height="1275" loading="lazy" decoding="async" alt="La recherche ouverte : les actions d'abord, puis les pages."></button><figcaption>La recherche ouverte : les actions d'abord, puis les pages.</figcaption></figure>
+<ol class="steps">
+<li>Appuyez sur <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> sur Mac), ou sur <kbd>/</kbd>.</li>
+<li>Tapez un nom, une page, une salle, ou collez le code d'une réunion.</li>
+<li>Choisissez avec <kbd>↑</kbd> et <kbd>↓</kbd>, validez avec <kbd>Entrée</kbd>. <kbd>Échap</kbd> ferme la fenêtre.</li>
+</ol>
+<p class="note">Regardez la ligne en surbrillance avant de valider. Avec un mot très court, une action comme « Démarrer une réunion instantanée » peut arriver en premier.</p>
+
+<h3 id="themes">Thème clair, thème sombre et téléphone</h3>
+<figure><button type="button"><img src="media/accueil-sombre.webp" width="2040" height="1275" loading="lazy" decoding="async" alt="Le thème sombre s'active avec la lune du menu. Le choix est gardé sur cet appareil."></button><figcaption>Le thème sombre s'active avec la lune du menu. Le choix est gardé sur cet appareil.</figcaption></figure>
+<p>Sur téléphone, le menu passe en bas de l'écran et les listes occupent toute la largeur.</p>
+<div class="trio"><figure><button type="button"><img src="media/mobile-accueil.webp" width="780" height="1600" loading="lazy" decoding="async" alt="Accueil"></button><figcaption>Accueil</figcaption></figure><figure><button type="button"><img src="media/mobile-discussions.webp" width="780" height="1600" loading="lazy" decoding="async" alt="Discussions"></button><figcaption>Discussions</figcaption></figure><figure><button type="button"><img src="media/mobile-reunions.webp" width="780" height="1600" loading="lazy" decoding="async" alt="Réunions"></button><figcaption>Réunions</figcaption></figure></div>
+
+<h3 id="page-accueil">Ce que montre l'accueil</h3>
+<figure><button type="button"><img src="media/accueil-bas.webp" width="2040" height="1275" loading="lazy" decoding="async" alt="La suite de la page d'accueil."></button><figcaption>La suite de la page d'accueil.</figcaption></figure>
+<ul>
+<li><b>Invitation en attente</b> : une organisation vous invite. Acceptez ou refusez.</li>
+<li><b>En cours maintenant</b> : les réunions déjà commencées que vous pouvez rejoindre.</li>
+<li><b>Aujourd'hui</b> : vos réunions du jour, avec la salle et le bouton pour entrer.</li>
+<li><b>Discussions récentes</b> : les derniers échanges et les messages non lus.</li>
+<li><b>Cette semaine</b> : votre temps passé en réunion. Vous seul voyez ce chiffre.</li>
+<li><b>Premiers pas</b> : trois actions pour bien démarrer.</li>
+</ul>
+<p>Si la connexion se coupe, une mention <b>Hors ligne</b> apparaît. Vos messages en attente repartent au retour du réseau.</p>
+</section>
+
+<section id="organisation">
+<h2>Organisation et membres</h2>
+<h3 id="organisations">Créer une organisation ou en changer</h3>
+<p>Une organisation est un espace fermé : ses discussions, réunions, salles et fichiers ne sont visibles que par ses membres. Vous pouvez appartenir à plusieurs organisations.</p>
+<ol class="steps">
+<li>Cliquez sur le nom de l'organisation, en haut à gauche.</li>
+<li>Choisissez une autre organisation, ou <b>Créer une organisation</b>.</li>
+<li>Donnez-lui un nom. Vous en devenez propriétaire.</li>
+</ol>
+<figure><button type="button"><img src="media/nouvelle-organisation.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Un nom suffit pour créer une organisation."></button><figcaption>Un nom suffit pour créer une organisation.</figcaption></figure>
+
+<h3 id="inviter">Inviter des collègues</h3>
+<p class="who">Propriétaire et administrateurs</p>
+<figure><button type="button"><img src="media/parametres-organisation.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Paramètres › Organisation : invitations et membres."></button><figcaption>Paramètres › Organisation : invitations et membres.</figcaption></figure>
+<ol class="steps">
+<li>Ouvrez <b>Paramètres › Organisation</b>, ou cliquez sur <b>Inviter</b> depuis l'accueil.</li>
+<li>Saisissez l'adresse e-mail de la personne.</li>
+<li>Choisissez son rôle. Seul le propriétaire peut inviter un administrateur.</li>
+<li>Cliquez sur <b>Inviter</b>. La personne reçoit un lien valable <b>7 jours</b>.</li>
+</ol>
+<p>La liste indique l'état de chaque invitation : en attente, acceptée, refusée, expirée ou annulée. <b>Renvoyer</b> envoie un nouveau lien et désactive l'ancien ; <b>Annuler</b> retire l'invitation.</p>
+
+<h3 id="accepter">Répondre à une invitation</h3>
+<p>Ouvrez le lien reçu par e-mail. Si vous n'avez pas de compte, vous le créez sur la même page. Si vous en avez déjà un, l'invitation apparaît aussi sur votre accueil.</p>
+<figure><button type="button"><img src="media/invitation-page.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="La page ouverte par le lien d'invitation."></button><figcaption>La page ouverte par le lien d'invitation.</figcaption></figure>
+
+<h3 id="roles">Les rôles</h3>
+<div class="table"><table>
+<thead><tr><th>Action</th><th>Membre</th><th>Administrateur</th><th>Propriétaire</th></tr></thead>
+<tbody>
+<tr><td>Discuter, appeler, planifier des réunions, réserver des salles</td><td>Oui</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Envoyer et partager des fichiers</td><td>Oui</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Inviter des membres</td><td>Non</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Inviter un administrateur</td><td>Non</td><td>Non</td><td>Oui</td></tr>
+<tr><td>Gérer bâtiments, salles, équipements et règles de réservation</td><td>Non</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Voir les statistiques des salles</td><td>Non</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Régler l'agenda de l'organisation et la limite de stockage par personne</td><td>Non</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Animer, modifier ou annuler la réunion d'un autre membre</td><td>S'il est co-organisateur</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Reprendre l'agenda d'un membre</td><td>Non</td><td>Oui</td><td>Oui</td></tr>
+</tbody></table></div>
+
+<h3 id="reprendre-agenda">Reprendre l'agenda d'un membre</h3>
+<p class="who">Propriétaire et administrateurs</p>
+<p>Un collègue part ou s'absente longtemps ? Dans la liste des membres, <b>Reprendre l'agenda</b> confie à une autre personne ses réunions à venir qui comptent des invités ou des salles.</p>
+<figure><button type="button"><img src="media/parametres-membres.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="La liste des membres, leur rôle et la reprise d'agenda."></button><figcaption>La liste des membres, leur rôle et la reprise d'agenda.</figcaption></figure>
+</section>
+
+<section id="discussions">
+<h2>Discussions</h2>
+<h3 id="liste-discussions">La liste des discussions</h3>
+<figure><button type="button"><img src="media/discussions-liste.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="La page Discussions."></button><figcaption>La page Discussions.</figcaption></figure>
+<ol class="legend">
+<li><b>Messages favoris</b> : retrouvez les messages que vous avez marqués d'une étoile.</li>
+<li><b>Nouvelle discussion</b>.</li>
+<li><b>Recherche</b> parmi vos discussions.</li>
+<li><b>Filtres</b> : toutes, non lues, ou groupes.</li>
+<li><b>Vos discussions</b>, la plus récente en premier. Le chiffre vert compte les messages non lus.</li>
+</ol>
+
+<h3 id="nouvelle-discussion">Commencer une discussion</h3>
+<ol class="steps">
+<li>Cliquez sur l'icône de crayon, en haut de la liste.</li>
+<li>Restez sur <b>Message privé</b> et cliquez sur une personne : la discussion s'ouvre.</li>
+<li>Pour écrire à plusieurs, choisissez <b>Groupe</b>, donnez un nom, cochez les membres, puis <b>Créer</b>.</li>
+</ol>
+<div class="duo"><figure><button type="button"><img src="media/nouvelle-discussion.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Message privé : cliquez sur une personne."></button><figcaption>Message privé : cliquez sur une personne.</figcaption></figure><figure><button type="button"><img src="media/nouveau-groupe.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Groupe : un nom et des membres."></button><figcaption>Groupe : un nom et des membres.</figcaption></figure></div>
+<p>Vous ne voyez que les membres de l'organisation active.</p>
+
+<h3 id="conversation">L'écran d'une conversation</h3>
+<figure><button type="button"><img src="media/conversation.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Une discussion de groupe."></button><figcaption>Une discussion de groupe.</figcaption></figure>
+<ol class="legend">
+<li><b>Appel vocal</b>, caméra éteinte.</li>
+<li><b>Appel vidéo</b>.</li>
+<li><b>État du chiffrement</b> de la discussion. <a href="#chiffrement">En savoir plus</a></li>
+<li><b>Message épinglé</b> : cliquez pour y aller.</li>
+<li><b>Joindre</b> une image ou un fichier.</li>
+<li><b>Emojis</b>.</li>
+<li><b>Votre message</b>. <kbd>Entrée</kbd> envoie, <kbd>Maj</kbd> + <kbd>Entrée</kbd> va à la ligne. 8 000 caractères au plus.</li>
+<li><b>Message vocal</b>. Ce bouton devient <b>Envoyer</b> dès que vous écrivez.</li>
+</ol>
+
+<figure><button type="button"><img src="media/emoji.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Le choix des emojis, à gauche du champ de saisie."></button><figcaption>Le choix des emojis, à gauche du champ de saisie.</figcaption></figure>
+
+<h3 id="repondre">Répondre, réagir, modifier</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="864" poster="media/v-repondre-reagir-modifier.webp" src="media/repondre-reagir-modifier.mp4" aria-label="Écrire, répondre, réagir et corriger un message"></video><figcaption><b>Vidéo, 57 s.</b> Écrire, répondre, réagir et corriger un message</figcaption></figure>
+<p>Toutes les actions sont dans le menu du message. Ouvrez-le par un <b>clic droit</b>, ou avec la petite flèche qui apparaît sur la bulle.</p>
+<figure><button type="button"><img src="media/message-menu.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Le menu d'un message, avec les réactions rapides au-dessus."></button><figcaption>Le menu d'un message, avec les réactions rapides au-dessus.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Action</th><th>Ce qu'elle fait</th></tr></thead>
+<tbody>
+<tr><td><b>Infos du message</b></td><td>Heure d'envoi, qui l'a reçu, qui l'a lu, et qui a réagi.</td></tr>
+<tr><td><b>Répondre</b></td><td>Cite le message. Cliquer sur la citation ramène au message d'origine.</td></tr>
+<tr><td><b>Copier</b></td><td>Copie le texte.</td></tr>
+<tr><td><b>Traduire</b></td><td>Traduit le message sur votre appareil. <a href="#traduire">Voir plus bas</a></td></tr>
+<tr><td><b>Réagir</b></td><td>Une réaction par personne et par message. Le bouton <b>+</b> ouvre tous les emojis.</td></tr>
+<tr><td><b>Épingler</b></td><td>Affiche le message en haut, pour tous. 3 messages épinglés au plus.</td></tr>
+<tr><td><b>Mettre en favori</b></td><td>Garde le message dans vos favoris. Personne d'autre ne le sait.</td></tr>
+<tr><td><b>Transférer</b></td><td>Envoie le texte dans 1 à 5 discussions. Les pièces jointes ne se transfèrent pas.</td></tr>
+<tr><td><b>Modifier</b></td><td>Vos messages seulement, pendant 15 minutes. La mention « modifié » s'affiche. Indisponible dans une discussion chiffrée.</td></tr>
+<tr><td><b>Supprimer</b></td><td><b>Pour moi</b> le cache chez vous. <b>Pour tous</b> retire votre message chez tout le monde, sans limite de temps.</td></tr>
+</tbody></table></div>
+<div class="duo"><figure><button type="button"><img src="media/message-infos.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Infos du message : qui l'a lu."></button><figcaption>Infos du message : qui l'a lu.</figcaption></figure><figure><button type="button"><img src="media/message-transferer.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Transférer vers 5 discussions au plus."></button><figcaption>Transférer vers 5 discussions au plus.</figcaption></figure></div>
+<div class="duo"><figure><button type="button"><img src="media/message-supprimer.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Supprimer pour moi ou pour tous."></button><figcaption>Supprimer pour moi ou pour tous.</figcaption></figure><figure><button type="button"><img src="media/favoris.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Vos messages favoris, toutes discussions confondues."></button><figcaption>Vos messages favoris, toutes discussions confondues.</figcaption></figure></div>
+
+<h3 id="coches">Comprendre les coches</h3>
+<ul>
+<li><b>Une coche</b> : le message est envoyé.</li>
+<li><b>Deux coches</b> : il est arrivé chez la personne.</li>
+<li><b>Deux coches bleues</b> : il a été lu.</li>
+</ul>
+<p>Vous pouvez masquer vos lectures et votre présence dans <a href="#confidentialite">Paramètres › Profil</a>. En échange, vous ne voyez plus celles des autres.</p>
+<p>Si l'envoi échoue, <b>Réessayer</b> apparaît. Le message ne part jamais en double.</p>
+
+<h3 id="pieces-jointes">Pièces jointes et messages vocaux</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="864" poster="media/v-pieces-jointes-et-vocal.webp" src="media/pieces-jointes-et-vocal.mp4" aria-label="Joindre une image, puis envoyer un message vocal"></video><figcaption><b>Vidéo, 33 s.</b> Joindre une image, puis envoyer un message vocal</figcaption></figure>
+<div class="duo"><figure><button type="button"><img src="media/message-vocal.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Une image et un message vocal envoyés."></button><figcaption>Une image et un message vocal envoyés.</figcaption></figure><figure><button type="button"><img src="media/piece-jointe-image.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Cliquez sur une image pour l'agrandir ou la télécharger."></button><figcaption>Cliquez sur une image pour l'agrandir ou la télécharger.</figcaption></figure></div>
+<ul>
+<li>Ajoutez un fichier avec le <b>trombone</b>, en le <b>glissant</b> dans la discussion, ou en le <b>collant</b>.</li>
+<li>10 fichiers par message et 10 Mo par fichier au plus.</li>
+<li>Cliquez sur une image pour l'agrandir ; <kbd>←</kbd> et <kbd>→</kbd> passent de l'une à l'autre.</li>
+<li>Un message vocal dure 5 minutes au plus. Il s'écoute sur place, avec un choix de vitesse.</li>
+</ul>
+<p class="note warn">Sur la version en ligne, l'hébergeur peut refuser une pièce jointe de plus de 4,5 Mo environ, même si l'application en accepte 10. Pour un gros fichier, passez par <a href="#fichiers">Fichiers</a>, qui va jusqu'à 50 Mo.</p>
+
+<h3 id="traduire">Traduire un message</h3>
+<p>La traduction se fait <b>dans votre navigateur</b> : le texte n'est pas envoyé à un service extérieur. Elle demande une version récente de Chrome ou d'Edge sur ordinateur. Si l'option n'apparaît pas, votre navigateur ne la prend pas en charge.</p>
+<ol class="steps">
+<li>Ouvrez le menu du message.</li>
+<li>Cliquez sur <b>Traduire en français</b>, ou sur <b>Traduire dans une autre langue…</b></li>
+<li>La première fois, le navigateur télécharge la langue. Cela peut prendre un moment.</li>
+</ol>
+<p>15 langues : français, anglais, espagnol, portugais, allemand, italien, néerlandais, arabe, chinois, japonais, coréen, russe, turc, polonais et hindi. Si la langue du message n'est pas reconnue, cliquez sur <b>Choisir la langue</b>.</p>
+
+<h3 id="chiffrement">Discussions chiffrées de bout en bout</h3>
+<p>Un cadenas vert signifie que seuls vos appareils et ceux de votre correspondant peuvent lire les messages. Le serveur ne le peut pas.</p>
+<div class="duo"><figure><button type="button"><img src="media/conversation-chiffree.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Une discussion chiffrée."></button><figcaption>Une discussion chiffrée.</figcaption></figure><figure><button type="button"><img src="media/conversation-empreintes.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Les empreintes à comparer."></button><figcaption>Les empreintes à comparer.</figcaption></figure></div>
+<ul>
+<li>Cela concerne les <b>nouvelles discussions privées</b>, quand les deux personnes se sont déjà connectées sur un appareil compatible. Les groupes et les anciennes discussions ne sont pas chiffrés de bout en bout.</li>
+<li>Les pièces jointes sont chiffrées aussi. Les réactions et les liens de réponse ne le sont pas.</li>
+<li>Pour vérifier l'identité de la personne, sur un ordinateur, placez le pointeur sur le cadenas et comparez les <b>empreintes</b> de vive voix.</li>
+</ul>
+<p class="note warn">Les clés restent dans votre navigateur. Si vous effacez ses données ou changez d'appareil, les anciens messages chiffrés ne sont plus lisibles : il n'existe pas encore de sauvegarde.</p>
+</section>
+
+<section id="appels">
+<h2>Appels</h2>
+<h3 id="appeler">Appeler depuis une discussion</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="824" poster="media/v-appel-vocal.webp" src="media/appel-vocal.mp4" aria-label="Lancer un appel vocal"></video><figcaption><b>Vidéo, 27 s.</b> Lancer un appel vocal</figcaption></figure>
+<ol class="steps">
+<li>Ouvrez la discussion.</li>
+<li>Cliquez sur le <b>téléphone</b> pour un appel vocal, ou sur la <b>caméra</b> pour un appel vidéo.</li>
+<li>Autorisez le micro si le navigateur le demande, puis cliquez sur <b>Participer</b>.</li>
+</ol>
+<p>Dans la discussion, les autres voient un bandeau « a lancé un appel » avec le bouton <b>Rejoindre</b>. Si un appel est déjà en cours, vous le rejoignez au lieu d'en ouvrir un second. Pendant un appel vocal, vous pouvez allumer votre caméra à tout moment.</p>
+<p class="note">Il n'y a pas de sonnerie : votre collègue doit avoir ZALEKO ouvert pour voir l'appel. Prévenez-le par un message si besoin.</p>
+</section>
+
+<section id="reunions">
+<h2>Réunions</h2>
+<h3 id="page-reunions">La page Réunions</h3>
+<figure><button type="button"><img src="media/reunions.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="La page Réunions."></button><figcaption>La page Réunions.</figcaption></figure>
+<ol class="legend">
+<li><b>Réunion instantanée</b> : une salle s'ouvre tout de suite, avec un lien à partager.</li>
+<li><b>Planifier</b> une réunion pour plus tard.</li>
+<li><b>Rejoindre</b> avec un lien ou un code du type <code>abc-defg-hij</code>.</li>
+<li><b>À venir</b>, <b>Passées</b> et <b>Calendrier</b>.</li>
+<li><b>Entrer</b> dans la réunion. La salle ouvre 10 minutes avant l'heure prévue ; l'organisateur peut entrer plus tôt.</li>
+<li><b>Autres actions</b> : détails, lien, agenda, modifier, annuler.</li>
+</ol>
+
+<h3 id="planifier">Planifier une réunion</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="824" poster="media/v-planifier-une-reunion.webp" src="media/planifier-une-reunion.mp4" aria-label="Planifier une réunion pas à pas"></video><figcaption><b>Vidéo, 38 s.</b> Planifier une réunion pas à pas</figcaption></figure>
+<ol class="steps">
+<li>Cliquez sur <b>Planifier</b>, ou sur un créneau vide du calendrier.</li>
+<li>Donnez un <b>titre</b>, une <b>date</b>, une <b>heure</b> et une <b>durée</b> de 15 minutes à 3 heures. La date peut aller jusqu'à un an.</li>
+<li>Ajoutez une <b>description</b> si vous le souhaitez.</li>
+<li>Cochez les <b>invités</b>, 100 au plus. ZALEKO signale ceux qui sont déjà occupés à cette heure.</li>
+<li>Cochez une <b>salle</b> ou un équipement.</li>
+<li>Cliquez sur <b>Planifier la réunion</b>.</li>
+</ol>
+<div class="duo"><figure><button type="button"><img src="media/planifier-invites.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Les invités et leur disponibilité."></button><figcaption>Les invités et leur disponibilité.</figcaption></figure><figure><button type="button"><img src="media/planifier-salles.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Les salles, avec leur état."></button><figcaption>Les salles, avec leur état.</figcaption></figure></div>
+<div class="table"><table>
+<thead><tr><th>Mention sur une salle</th><th>Signification</th></tr></thead>
+<tbody>
+<tr><td><b>Suggérée</b></td><td>Dans un bâtiment où un participant a indiqué travailler ce jour-là.</td></tr>
+<tr><td><b>Occupée</b></td><td>Déjà réservée à cette heure.</td></tr>
+<tr><td><b>Sur approbation</b></td><td>Un gestionnaire doit accepter la réservation.</td></tr>
+<tr><td><b>Demandée</b></td><td>Votre demande attend une réponse.</td></tr>
+</tbody></table></div>
+<p>Chaque invité reçoit un e-mail avec un fichier d'agenda (.ics), puis un <b>rappel 15 minutes avant</b>.</p>
+
+<h3 id="repeter">Répéter une réunion</h3>
+<figure><button type="button"><img src="media/planifier-formulaire.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Le formulaire, répétition activée."></button><figcaption>Le formulaire, répétition activée.</figcaption></figure>
+<ol class="steps">
+<li>Activez <b>Répéter cette réunion</b>.</li>
+<li>Choisissez le rythme : tous les 1 à 12 jours, semaines ou mois. Pour une semaine, cochez les jours.</li>
+<li>Fixez la fin : un nombre de réunions (60 au plus) ou une date.</li>
+</ol>
+<p>Pour modifier ou annuler, ZALEKO demande si le changement concerne <b>cette réunion</b> ou <b>toute la série</b>.</p>
+
+<h3 id="repondre-invitation">Répondre à une invitation</h3>
+<p>Sur la carte de la réunion, choisissez <b>Oui</b>, <b>Peut-être</b> ou <b>Non</b>. L'organisateur voit le total des réponses. Vous pouvez changer d'avis.</p>
+
+<h3 id="calendrier">Le calendrier</h3>
+<figure><button type="button"><img src="media/calendrier-semaine.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Vue semaine. La ligne rouge marque l'heure actuelle."></button><figcaption>Vue semaine. La ligne rouge marque l'heure actuelle.</figcaption></figure>
+<figure><button type="button"><img src="media/calendrier-mois.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Vue mois."></button><figcaption>Vue mois.</figcaption></figure>
+<p>Cliquez sur une réunion pour voir ses détails, ou sur un créneau vide pour en planifier une. Pour voir vos réunions dans Google Agenda, Outlook ou Apple, <a href="#abonnement">abonnez votre agenda</a>.</p>
+
+<figure><button type="button"><img src="media/reunions-passees.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="L'onglet Passées garde vos réunions terminées et leurs enregistrements."></button><figcaption>L'onglet Passées garde vos réunions terminées et leurs enregistrements.</figcaption></figure>
+
+<h3 id="details">Ordre du jour, compte rendu et annulation</h3>
+<div class="duo"><figure><button type="button"><img src="media/reunion-details.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Détails et notes d'une réunion à venir."></button><figcaption>Détails et notes d'une réunion à venir.</figcaption></figure><figure><button type="button"><img src="media/reunion-compte-rendu.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Le compte rendu d'une réunion passée."></button><figcaption>Le compte rendu d'une réunion passée.</figcaption></figure></div>
+<ul>
+<li><b>Ordre du jour</b> : à écrire avant la réunion.</li>
+<li><b>Compte rendu</b> : s'ouvre au début de la réunion et reste modifiable ensuite.</li>
+<li>Seuls l'organisateur, les co-organisateurs et les administrateurs peuvent les écrire.</li>
+<li><b>Annuler la réunion</b> : les invités reçoivent un e-mail et les salles sont libérées.</li>
+</ul>
+<div class="duo"><figure><button type="button"><img src="media/reunion-menu.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Le menu d'une réunion."></button><figcaption>Le menu d'une réunion.</figcaption></figure><figure><button type="button"><img src="media/reunion-annuler.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="La confirmation d'annulation."></button><figcaption>La confirmation d'annulation.</figcaption></figure></div>
+</section>
+
+<section id="en-reunion">
+<h2>Pendant la réunion</h2>
+<h3 id="entrer">Entrer dans la réunion</h3>
+<figure><button type="button"><img src="media/appel-salle-attente.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Vérifiez votre image avant d'entrer."></button><figcaption>Vérifiez votre image avant d'entrer.</figcaption></figure>
+<ol class="legend">
+<li><b>Micro</b> : coupez-le ou activez-le avant d'entrer.</li>
+<li><b>Caméra</b>.</li>
+<li><b>Participer</b>.</li>
+</ol>
+<p>Si vous avez plusieurs micros ou caméras, des listes permettent de choisir.</p>
+
+<p class="note warn">Attendez de voir votre image avant de cliquer sur <b>Participer</b>. Sinon, vous entrez avec le micro et la caméra coupés : rallumez-les avec <kbd>Ctrl</kbd> + <kbd>D</kbd> et <kbd>Ctrl</kbd> + <kbd>E</kbd>.</p>
+
+<h3 id="commandes">Les commandes</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="824" poster="media/v-pendant-la-reunion.webp" src="media/pendant-la-reunion.mp4" aria-label="Micro, main levée, réactions et sondage"></video><figcaption><b>Vidéo, 45 s.</b> Micro, main levée, réactions et sondage</figcaption></figure>
+<figure><button type="button"><img src="media/appel-grille.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="La réunion et sa barre de commandes."></button><figcaption>La réunion et sa barre de commandes.</figcaption></figure>
+<ol class="legend">
+<li><b>Micro</b>, <kbd>Ctrl</kbd> + <kbd>D</kbd>. La petite flèche change de micro ou de haut-parleur.</li>
+<li><b>Caméra</b>, <kbd>Ctrl</kbd> + <kbd>E</kbd>.</li>
+<li><b>Partager l'écran</b> : tout l'écran, une fenêtre ou un onglet, selon votre navigateur.</li>
+<li><b>Lever la main</b>.</li>
+<li><b>Réactions</b> : 👍 👏 ❤️ 😂 😮 🎉</li>
+<li><b>Quitter</b>. L'organisateur peut aussi <b>terminer pour tous</b>.</li>
+<li>De gauche à droite : <b>enregistrer</b>, <b>salles de groupe</b>, <b>participants</b>, <b>mini-fenêtre vidéo</b>, <b>sondages et questions</b>, <b>discussion</b>. Les deux premiers sont réservés à l'organisation de la réunion.</li>
+</ol>
+<p>Cliquez sur l'épingle d'une vignette pour garder une personne en grand.</p>
+<p class="note warn">Sur un écran de moins de 800 pixels de large, les boutons du point 7 ne s'affichent pas dans la version actuelle. Utilisez un ordinateur pour animer une réunion, voter ou discuter par écrit.</p>
+
+<h3 id="discussion-reunion">Discuter par écrit</h3>
+<figure><button type="button"><img src="media/appel-discussion.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="La discussion de la réunion."></button><figcaption>La discussion de la réunion.</figcaption></figure>
+<p>Ces messages sont temporaires : ils disparaissent à la fin de la réunion. Pour garder une trace, écrivez dans <b>Discussions</b> ou dans le compte rendu.</p>
+
+<h3 id="sondages">Sondages et questions</h3>
+<div class="duo"><figure><button type="button"><img src="media/appel-sondage-creer.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Préparer un sondage."></button><figcaption>Préparer un sondage.</figcaption></figure><figure><button type="button"><img src="media/appel-sondage.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Les votes et les questions, en direct."></button><figcaption>Les votes et les questions, en direct.</figcaption></figure></div>
+<ul>
+<li>L'organisateur lance un <b>sondage</b> de 2 à 6 choix, puis le clôture.</li>
+<li>Chacun peut <b>poser une question</b> et voter pour celles des autres.</li>
+<li>L'organisateur peut marquer une question comme répondue, ou la masquer.</li>
+</ul>
+
+<h3 id="animer">Animer : les outils de l'organisateur</h3>
+<p class="who">Organisateur, co-organisateurs, administrateurs et propriétaire</p>
+<figure><button type="button"><img src="media/appel-participants.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Le panneau Participants, avec une personne en attente."></button><figcaption>Le panneau Participants, avec une personne en attente.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Réglage</th><th>Effet</th></tr></thead>
+<tbody>
+<tr><td><b>Salle d'attente</b></td><td>Vous admettez ou refusez chaque personne qui arrive.</td></tr>
+<tr><td><b>Verrouiller la réunion</b></td><td>Plus personne ne peut entrer.</td></tr>
+<tr><td><b>Partage d'écran autorisé</b></td><td>Désactivé, seuls les organisateurs partagent leur écran.</td></tr>
+<tr><td><b>Chat autorisé</b></td><td>Désactivé, il coupe aussi les réactions et la main levée des participants.</td></tr>
+<tr><td><b>Co-organisateurs</b></td><td>Donne les mêmes outils à un collègue.</td></tr>
+<tr><td><b>Couper le micro de tous</b></td><td>Chacun peut ensuite réactiver le sien.</td></tr>
+<tr><td><b>Rapport de présence</b></td><td>Télécharge un fichier CSV avec les heures d'arrivée et de départ.</td></tr>
+<tr><td><b>Menu ⋮ d'une personne</b></td><td>Coupe son micro ou la retire de la réunion.</td></tr>
+<tr><td><b>Inviter par e-mail</b></td><td>Envoie le lien à un membre absent.</td></tr>
+</tbody></table></div>
+<figure><button type="button"><img src="media/appel-en-attente.webp" width="1430" height="858" loading="lazy" decoding="async" alt="Ce que voit une personne en salle d'attente."></button><figcaption>Ce que voit une personne en salle d'attente.</figcaption></figure>
+
+<h3 id="salles-de-groupe">Salles de groupe</h3>
+<p>Elles répartissent les participants en petits groupes, chacun dans sa propre salle.</p>
+<ol class="steps">
+<li>Cliquez sur <b>Salles de groupe</b> et choisissez leur nombre, 30 au plus.</li>
+<li>Cliquez sur <b>Répartir au hasard</b>, placez les personnes à la main, ou cochez <b>Laisser chacun choisir sa salle</b>.</li>
+<li>Fixez une durée si vous le souhaitez, puis <b>Ouvrir les salles</b>.</li>
+<li>Pendant le travail : visitez une salle, déplacez quelqu'un, ou envoyez un message à toutes les salles.</li>
+<li><b>Fermer les salles</b> : chacun revient dans la salle principale après 60 secondes.</li>
+</ol>
+<div class="duo"><figure><button type="button"><img src="media/appel-salles-preparer.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Préparer les salles."></button><figcaption>Préparer les salles.</figcaption></figure><figure><button type="button"><img src="media/appel-salles-ouvertes.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="Suivre les salles ouvertes."></button><figcaption>Suivre les salles ouvertes.</figcaption></figure></div>
+<figure><button type="button"><img src="media/appel-salles-invitation.webp" width="1540" height="924" loading="lazy" decoding="async" alt="Ce que voit un participant quand les salles ouvrent."></button><figcaption>Ce que voit un participant quand les salles ouvrent.</figcaption></figure>
+
+<h3 id="enregistrer">Enregistrer la réunion</h3>
+<ol class="steps">
+<li>Cliquez sur le bouton d'enregistrement. Tous les participants voient la mention <b>REC</b>.</li>
+<li>Arrêtez l'enregistrement avec le même bouton.</li>
+<li>Retrouvez-le dans <b>Réunions › Passées</b>, pour le lire, le télécharger ou le supprimer.</li>
+</ol>
+<p class="note warn">L'enregistrement est fabriqué par le navigateur de la personne qui l'a lancé. Si elle quitte la réunion ou ferme l'onglet, il s'arrête. La taille maximale est de 1 Go, soit environ 2 heures. Dans le lecteur, avancer dans la vidéo peut être difficile.</p>
+</section>
+
+<section id="salles">
+<h2>Salles et ressources</h2>
+<h3 id="trouver-salle">Trouver une salle</h3>
+<figure><button type="button"><img src="media/salles.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="La page Salles et ressources, vue par une administratrice."></button><figcaption>La page Salles et ressources, vue par une administratrice.</figcaption></figure>
+<ol class="legend">
+<li><b>Ajouter une ressource</b> (administrateurs).</li>
+<li><b>Importer ou exporter</b> le catalogue en CSV (administrateurs).</li>
+<li><b>Onglets</b> : ressources, bâtiments, équipements, statistiques et demandes.</li>
+<li><b>Automatisations</b> de l'organisation (administrateurs).</li>
+<li><b>Filtres rapides</b> : libre maintenant, type, équipements.</li>
+<li><b>Affichage</b> en cartes ou en liste.</li>
+</ol>
+<p>Une ressource est une salle, mais aussi un véhicule ou un projecteur. On la réserve <b>en planifiant une réunion</b>. Le bouton <b>Planning</b> montre ses réservations des 14 prochains jours.</p>
+<figure><button type="button"><img src="media/salle-planning.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Le planning d'une salle."></button><figcaption>Le planning d'une salle.</figcaption></figure>
+
+<h3 id="ajouter-salle">Ajouter une salle</h3>
+<p class="who">Propriétaire et administrateurs</p>
+<figure><video controls muted playsinline preload="none" width="1280" height="864" poster="media/v-ajouter-une-salle.webp" src="media/ajouter-une-salle.mp4" aria-label="Ajouter une salle au catalogue"></video><figcaption><b>Vidéo, 19 s.</b> Ajouter une salle au catalogue</figcaption></figure>
+<figure><button type="button"><img src="media/ressource-nouvelle.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Tous les champs du formulaire."></button><figcaption>Tous les champs du formulaire.</figcaption></figure>
+<ol class="steps">
+<li>Commencez par l'onglet <b>Bâtiments</b> : un bâtiment a un identifiant, une adresse et des étages.</li>
+<li>Dans l'onglet <b>Équipements</b>, décrivez ce que vos salles proposent : écran, visioconférence, tableau.</li>
+<li>Cliquez sur <b>Ajouter une ressource</b>, puis indiquez nom, capacité, bâtiment et étage.</li>
+<li>Cochez ses équipements et ajoutez une description. Une seconde description n'est visible que des administrateurs.</li>
+</ol>
+<div class="duo"><figure><button type="button"><img src="media/batiments.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Les bâtiments."></button><figcaption>Les bâtiments.</figcaption></figure><figure><button type="button"><img src="media/equipements.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Les équipements."></button><figcaption>Les équipements.</figcaption></figure></div>
+
+<h3 id="regles">Les règles de réservation</h3>
+<p class="who">Propriétaire et administrateurs</p>
+<div class="duo"><figure><button type="button"><img src="media/salle-menu.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Le menu d'une ressource."></button><figcaption>Le menu d'une ressource.</figcaption></figure><figure><button type="button"><img src="media/salle-regles.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Ses règles de réservation."></button><figcaption>Ses règles de réservation.</figcaption></figure></div>
+<div class="table"><table>
+<thead><tr><th>Réglage</th><th>Choix possibles</th></tr></thead>
+<tbody>
+<tr><td><b>Acceptation</b></td><td>Accepter s'il n'y a pas de conflit, tout accepter, ou soumettre chaque réservation à un gestionnaire.</td></tr>
+<tr><td><b>Gestionnaires</b></td><td>20 personnes au plus. Elles décident des demandes. Sans gestionnaire, ce sont les administrateurs.</td></tr>
+<tr><td><b>Ce que voient les membres</b></td><td>Seulement libre ou occupé, ou le détail des réservations.</td></tr>
+<tr><td><b>Avis par e-mail</b></td><td>Réservation créée, modifiée, annulée, et planning du jour.</td></tr>
+<tr><td><b>Libération automatique</b></td><td>Protège la ressource contre la libération décrite ci-dessous.</td></tr>
+</tbody></table></div>
+<h4>Une série avec des dates en conflit</h4>
+<p>Les dates libres sont acceptées et les autres refusées, tant qu'il y a au plus 8 conflits et qu'ils ne dépassent pas la moitié de la série. Au-delà, toute la série est refusée pour cette salle.</p>
+<h4>Les deux automatisations</h4>
+<ul>
+<li><b>Remplacer une salle refusée par une salle équivalente.</b></li>
+<li><b>Libérer les salles dont tous les invités ont décliné.</b></li>
+</ul>
+
+<h3 id="demandes">Traiter les demandes</h3>
+<figure><button type="button"><img src="media/salles-demandes.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Une demande en attente."></button><figcaption>Une demande en attente.</figcaption></figure>
+<p>L'onglet <b>Demandes</b> liste les réservations à accepter ou à refuser. Pour une série, une seule décision peut valoir pour toutes les dates. L'organisateur est prévenu.</p>
+
+<h3 id="statistiques">Statistiques et import CSV</h3>
+<p class="who">Propriétaire et administrateurs</p>
+<figure><button type="button"><img src="media/salles-statistiques.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="L'usage des salles sur une période."></button><figcaption>L'usage des salles sur une période.</figcaption></figure>
+<p>Les statistiques comptent les réservations acceptées. L'utilisation se calcule sur 8 heures par jour, du lundi au vendredi. Le tableau s'exporte en CSV.</p>
+<p>Pour importer un catalogue, exportez d'abord un fichier CSV, complétez-le, puis importez-le. Une ligne sans identifiant crée une ressource ; une ligne avec identifiant la met à jour. À la moindre erreur, rien n'est importé et les lignes à corriger sont indiquées.</p>
+</section>
+
+<section id="fichiers">
+<h2>Fichiers</h2>
+<h3 id="page-fichiers">La page Fichiers</h3>
+<figure><button type="button"><img src="media/fichiers.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Vos fichiers et dossiers."></button><figcaption>Vos fichiers et dossiers.</figcaption></figure>
+<ol class="legend">
+<li><b>Nouveau dossier</b>.</li>
+<li><b>Envoyer</b> des fichiers ou un dossier entier.</li>
+<li><b>Mes fichiers</b>, <b>Partagés avec moi</b> et <b>Corbeille</b>.</li>
+<li><b>Espace utilisé</b> par l'organisation. Cliquez pour le détail.</li>
+<li><b>Recherche</b>.</li>
+<li><b>Affichage</b> en liste ou en cartes.</li>
+<li><b>Actions</b> sur l'élément.</li>
+</ol>
+
+<h3 id="envoyer-fichier">Envoyer et partager</h3>
+<figure><video controls muted playsinline preload="none" width="1280" height="824" poster="media/v-envoyer-et-partager-un-fichier.webp" src="media/envoyer-et-partager-un-fichier.mp4" aria-label="Créer un dossier, envoyer un fichier et le partager"></video><figcaption><b>Vidéo, 50 s.</b> Créer un dossier, envoyer un fichier et le partager</figcaption></figure>
+<ol class="steps">
+<li>Cliquez sur <b>Envoyer</b>, ou glissez vos fichiers dans la page. 50 Mo par fichier au plus.</li>
+<li>Suivez l'avancement en bas de l'écran. Après une coupure de réseau, l'envoi reprend où il s'était arrêté.</li>
+<li>Si un fichier du même nom existe, choisissez <b>Remplacer</b>, <b>Garder les deux</b> ou <b>Ignorer</b>.</li>
+<li>Dans le menu ⋮, cliquez sur <b>Partager</b>. Ajoutez une personne, un groupe ou toute l'organisation.</li>
+<li>Choisissez <b>Peut consulter</b> ou <b>Peut modifier</b>, puis <b>Enregistrer</b>.</li>
+</ol>
+<figure><button type="button"><img src="media/fichier-partage.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Le partage d'un dossier vaut pour tout son contenu."></button><figcaption>Le partage d'un dossier vaut pour tout son contenu.</figcaption></figure>
+<div class="duo"><figure><button type="button"><img src="media/fichiers-partages.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Ce que les autres partagent avec vous."></button><figcaption>Ce que les autres partagent avec vous.</figcaption></figure><figure><button type="button"><img src="media/fichier-apercu.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="L'aperçu d'une image."></button><figcaption>L'aperçu d'une image.</figcaption></figure></div>
+<p>L'aperçu fonctionne pour les images, les PDF, les textes, les sons et les vidéos. Les autres formats se téléchargent. On ne peut pas encore modifier un document en ligne.</p>
+
+<h3 id="ranger">Ranger, retrouver, supprimer</h3>
+<div class="duo"><figure><button type="button"><img src="media/fichier-menu.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Le menu d'un fichier."></button><figcaption>Le menu d'un fichier.</figcaption></figure><figure><button type="button"><img src="media/fichiers-selection.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Plusieurs éléments sélectionnés."></button><figcaption>Plusieurs éléments sélectionnés.</figcaption></figure></div>
+<ul>
+<li><b>Déplacer</b> : par le menu, ou en faisant glisser l'élément sur un dossier.</li>
+<li><b>Détails</b> : emplacement, propriétaire et 5 dernières versions, toutes téléchargeables.</li>
+<li><b>Corbeille</b> : les éléments y restent 30 jours, puis disparaissent. Vous pouvez les restaurer d'ici là.</li>
+</ul>
+<div class="duo"><figure><button type="button"><img src="media/fichier-details.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Les détails et les versions."></button><figcaption>Les détails et les versions.</figcaption></figure><figure><button type="button"><img src="media/fichiers-corbeille.webp" width="1920" height="1140" loading="lazy" decoding="async" alt="La corbeille, avec le temps restant."></button><figcaption>La corbeille, avec le temps restant.</figcaption></figure></div>
+
+<div class="duo"><figure><button type="button"><img src="media/fichier-deplacer.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Choisir le dossier de destination."></button><figcaption>Choisir le dossier de destination.</figcaption></figure><figure><button type="button"><img src="media/fichiers-cartes.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="La vue en cartes, avec les miniatures."></button><figcaption>La vue en cartes, avec les miniatures.</figcaption></figure></div>
+
+<h3 id="stockage">L'espace de stockage</h3>
+<figure><button type="button"><img src="media/fichiers-stockage.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Le détail du stockage, vu par une administratrice."></button><figcaption>Le détail du stockage, vu par une administratrice.</figcaption></figure>
+<p>L'organisation dispose par défaut de 250 Mo. Les versions et la corbeille comptent. Un administrateur peut limiter l'espace de chaque membre. Il voit la place occupée, pas les fichiers privés.</p>
+<p class="note">Les fichiers ne sont pas chiffrés de bout en bout.</p>
+</section>
+
+<section id="parametres">
+<h2>Paramètres</h2>
+<h3 id="profil">Profil</h3>
+<figure><button type="button"><img src="media/parametres-profil.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Votre photo, votre nom et votre fuseau horaire."></button><figcaption>Votre photo, votre nom et votre fuseau horaire.</figcaption></figure>
+<ul>
+<li><b>Photo</b> : JPEG, PNG ou WebP, recadrée au carré. Elle apparaît dans votre menu, la liste des membres et Fichiers. Les discussions affichent encore vos initiales.</li>
+<li><b>Fuseau horaire</b> : les heures des réunions et des e-mails le suivent.</li>
+<li><b>Adresse e-mail</b> : elle ne peut pas encore être changée.</li>
+</ul>
+<h3 id="confidentialite">Confidentialité et fond des discussions</h3>
+<figure><button type="button"><img src="media/parametres-confidentialite.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Présence, lectures et décor des discussions."></button><figcaption>Présence, lectures et décor des discussions.</figcaption></figure>
+<figure><button type="button"><img src="media/parametres-fond.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Le décor des discussions : style, teinte et animation."></button><figcaption>Le décor des discussions : style, teinte et animation.</figcaption></figure>
+<ul>
+<li><b>Statut en ligne</b> et <b>confirmations de lecture</b> : si vous masquez les vôtres, vous ne voyez plus celles des autres.</li>
+<li><b>Fond des discussions</b> : motifs ou uni, teinte et animation. Ce réglage reste sur cet appareil.</li>
+</ul>
+<h3 id="abonnement">Voir ses réunions dans un autre agenda</h3>
+<figure><button type="button"><img src="media/parametres-agenda-abonnement.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Le lien d'abonnement, en lecture seule."></button><figcaption>Le lien d'abonnement, en lecture seule.</figcaption></figure>
+<ol class="steps">
+<li>Dans <b>Paramètres › Profil › Agenda en lecture seule</b>, cliquez sur <b>Créer le lien</b>, puis <b>Copier</b>.</li>
+<li>Dans Google Agenda : <b>Autres agendas › À partir de l'URL</b>, et collez le lien. Outlook et Apple ont une option semblable.</li>
+</ol>
+<p class="note warn">Ce lien est secret : toute personne qui l'a voit vos réunions. En cas de doute, renouvelez-le ou révoquez-le.</p>
+
+<h3 id="reglages-agenda">Agenda</h3>
+<figure><button type="button"><img src="media/parametres-agenda.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Vos préférences d'agenda."></button><figcaption>Vos préférences d'agenda.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Réglage</th><th>À quoi il sert</th></tr></thead>
+<tbody>
+<tr><td><b>Marge entre les réunions</b></td><td>Propose de commencer 5 minutes plus tard ou de finir 5 minutes plus tôt.</td></tr>
+<tr><td><b>Invitations dans mon agenda</b></td><td>Toutes, ou seulement celles auxquelles vous avez répondu.</td></tr>
+<tr><td><b>Partage de mon agenda</b></td><td>Rien, libre ou occupé, ou tous les détails. Les administrateurs voient toujours tout.</td></tr>
+<tr><td><b>Mon temps en réunion</b></td><td>Affiche ou masque le résumé de l'accueil.</td></tr>
+</tbody></table></div>
+<h3 id="lieu">Où je travaille et mes statuts</h3>
+<div class="duo"><figure><button type="button"><img src="media/parametres-lieu.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Votre lieu de travail sur 7 jours."></button><figcaption>Votre lieu de travail sur 7 jours.</figcaption></figure><figure><button type="button"><img src="media/parametres-statuts.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Vos absences et temps de concentration."></button><figcaption>Vos absences et temps de concentration.</figcaption></figure></div>
+<ul>
+<li><b>Où je travaille</b> : domicile, bureau ou autre lieu. Les salles de votre bâtiment sont alors proposées en premier.</li>
+<li><b>Mes statuts</b> : « Absent du bureau » ou « Temps de concentration ». Vous apparaissez occupé pendant cette période.</li>
+<li><b>Mon usage</b> : vos réunions et invitations sur 24 heures.</li>
+</ul>
+<h3 id="agendas-groupe">Agendas de groupe</h3>
+<figure><button type="button"><img src="media/parametres-groupes.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Un agenda partagé par une équipe."></button><figcaption>Un agenda partagé par une équipe.</figcaption></figure>
+<p>Créez un agenda pour une équipe ou un projet. En planifiant une réunion, choisissez-le dans <b>Agenda de groupe</b>. Ces groupes servent aussi à partager des fichiers.</p>
+<h3 id="agenda-organisation">Agenda de l'organisation</h3>
+<p class="who">Propriétaire et administrateurs</p>
+<figure><button type="button"><img src="media/parametres-agenda-organisation.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Les réglages par défaut de tous les membres."></button><figcaption>Les réglages par défaut de tous les membres.</figcaption></figure>
+<p>Durée par défaut, marge, partage, rappel du lieu de travail, et adresse d'archivage qui reçoit une copie de chaque création, modification ou annulation de réunion.</p>
+
+<h3 id="securite">Appareils et sécurité</h3>
+<figure><button type="button"><img src="media/parametres-securite.webp" width="1920" height="1290" loading="lazy" decoding="async" alt="Changer de mot de passe."></button><figcaption>Changer de mot de passe.</figcaption></figure>
+<figure><button type="button"><img src="media/parametres-chiffrement.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Vos appareils connectés et votre empreinte de chiffrement."></button><figcaption>Vos appareils connectés et votre empreinte de chiffrement.</figcaption></figure>
+<ul>
+<li><b>Changer de mot de passe</b> : vos autres appareils sont déconnectés et un e-mail vous prévient.</li>
+<li><b>Appareils connectés</b> : déconnectez un appareil perdu, l'effet est immédiat.</li>
+<li><b>Empreinte de cet appareil</b> : à comparer avec vos correspondants pour les discussions chiffrées.</li>
+</ul>
+</section>
+
+<section id="emails">
+<h2>Les e-mails de ZALEKO</h2>
+<div class="table"><table>
+<thead><tr><th>E-mail</th><th>Quand il arrive</th></tr></thead>
+<tbody>
+<tr><td>Code de vérification</td><td>À la création du compte.</td></tr>
+<tr><td>Code de connexion</td><td>À chaque connexion.</td></tr>
+<tr><td>Nouvelle connexion</td><td>Quand votre compte s'ouvre sur un nouvel appareil.</td></tr>
+<tr><td>Mot de passe</td><td>Lien de réinitialisation, ou confirmation d'un changement.</td></tr>
+<tr><td>Invitation à une organisation</td><td>Quand un administrateur vous invite.</td></tr>
+<tr><td>Réunion</td><td>Invitation, modification, annulation, et rappel 15 minutes avant.</td></tr>
+<tr><td>Salle</td><td>Demande à approuver, décision, et avis aux gestionnaires.</td></tr>
+</tbody></table></div>
+<div class="duo mails"><figure><button type="button"><img src="media/email-code.webp" width="1064" height="1327" loading="lazy" decoding="async" alt="Le code de connexion."></button><figcaption>Le code de connexion.</figcaption></figure><figure><button type="button"><img src="media/email-invitation-reunion.webp" width="1064" height="1310" loading="lazy" decoding="async" alt="Une invitation à une réunion."></button><figcaption>Une invitation à une réunion.</figcaption></figure></div>
+<div class="duo mails"><figure><button type="button"><img src="media/email-bienvenue.webp" width="1064" height="1172" loading="lazy" decoding="async" alt="Le message de bienvenue."></button><figcaption>Le message de bienvenue.</figcaption></figure><figure><button type="button"><img src="media/email-invitation-organisation.webp" width="1064" height="1512" loading="lazy" decoding="async" alt="Une invitation à rejoindre une organisation."></button><figcaption>Une invitation à rejoindre une organisation.</figcaption></figure></div>
+<div class="duo mails"><figure><button type="button"><img src="media/email-nouvelle-connexion.webp" width="1064" height="1352" loading="lazy" decoding="async" alt="Une alerte de connexion."></button><figcaption>Une alerte de connexion.</figcaption></figure><figure><button type="button"><img src="media/email-mot-de-passe.webp" width="1064" height="1207" loading="lazy" decoding="async" alt="Le lien pour changer de mot de passe."></button><figcaption>Le lien pour changer de mot de passe.</figcaption></figure></div>
+<figure><button type="button"><img src="media/email-approbation.webp" width="1064" height="1123" loading="lazy" decoding="async" alt="Une demande de salle à traiter."></button><figcaption>Une demande de salle à traiter.</figcaption></figure>
+<p class="note warn">ZALEKO ne vous demande jamais votre mot de passe par e-mail. Vous recevez un code sans avoir essayé de vous connecter ? Quelqu'un connaît votre mot de passe : changez-le tout de suite et ne communiquez pas le code.</p>
+</section>
+
+<section id="raccourcis">
+<h2>Raccourcis clavier</h2>
+<div class="table"><table>
+<thead><tr><th>Où</th><th>Touches</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>Partout</td><td><kbd>Ctrl</kbd> + <kbd>K</kbd> ou <kbd>/</kbd></td><td>Ouvrir la recherche</td></tr>
+<tr><td>Recherche</td><td><kbd>↑</kbd> <kbd>↓</kbd> puis <kbd>Entrée</kbd></td><td>Choisir et ouvrir</td></tr>
+<tr><td>Partout</td><td><kbd>Échap</kbd></td><td>Fermer la fenêtre ou le menu</td></tr>
+<tr><td>Discussion</td><td><kbd>Entrée</kbd></td><td>Envoyer</td></tr>
+<tr><td>Discussion</td><td><kbd>Maj</kbd> + <kbd>Entrée</kbd></td><td>Aller à la ligne</td></tr>
+<tr><td>Images</td><td><kbd>←</kbd> <kbd>→</kbd></td><td>Image précédente, image suivante</td></tr>
+<tr><td>Réunion</td><td><kbd>Ctrl</kbd> + <kbd>D</kbd></td><td>Couper ou activer le micro</td></tr>
+<tr><td>Réunion</td><td><kbd>Ctrl</kbd> + <kbd>E</kbd></td><td>Couper ou activer la caméra</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="limites">
+<h2>Limites et chiffres utiles</h2>
+<div class="table"><table>
+<thead><tr><th>Sujet</th><th>Limite</th></tr></thead>
+<tbody>
+<tr><td>Code de vérification du compte</td><td>15 minutes, 5 essais</td></tr>
+<tr><td>Code de connexion</td><td>2 minutes, 5 essais, 3 envois</td></tr>
+<tr><td>Session</td><td>12 heures, ou 30 jours avec « Rester connecté »</td></tr>
+<tr><td>Invitation à une organisation</td><td>7 jours</td></tr>
+<tr><td>Message</td><td>8 000 caractères</td></tr>
+<tr><td>Pièces jointes</td><td>10 par message, 10 Mo chacune</td></tr>
+<tr><td>Message vocal</td><td>5 minutes</td></tr>
+<tr><td>Modifier un message</td><td>15 minutes après l'envoi</td></tr>
+<tr><td>Messages épinglés</td><td>3 par discussion</td></tr>
+<tr><td>Transfert</td><td>5 discussions à la fois</td></tr>
+<tr><td>Invités d'une réunion</td><td>100</td></tr>
+<tr><td>Réunions d'une série</td><td>60</td></tr>
+<tr><td>Salles de groupe</td><td>30</td></tr>
+<tr><td>Enregistrement</td><td>1 Go, environ 2 heures</td></tr>
+<tr><td>Fichier envoyé dans Fichiers</td><td>50 Mo</td></tr>
+<tr><td>Espace de l'organisation</td><td>250 Mo par défaut</td></tr>
+<tr><td>Corbeille</td><td>30 jours</td></tr>
+<tr><td>Versions d'un fichier</td><td>5</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="confidentialite-donnees">
+<h2>Qui peut voir quoi</h2>
+<div class="table"><table>
+<thead><tr><th>Contenu</th><th>Visible par</th></tr></thead>
+<tbody>
+<tr><td>Discussion privée chiffrée</td><td>Les deux personnes seulement.</td></tr>
+<tr><td>Autre discussion</td><td>Ses participants. Le serveur peut techniquement la lire.</td></tr>
+<tr><td>Son et image d'un appel</td><td>Les participants. Ils sont chiffrés pendant le transport, mais pas de bout en bout.</td></tr>
+<tr><td>Agenda</td><td>Selon votre réglage de partage. Les administrateurs voient tout.</td></tr>
+<tr><td>Fichiers</td><td>Vous et les personnes avec qui vous partagez.</td></tr>
+<tr><td>Données d'une organisation</td><td>Jamais les membres d'une autre organisation.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="depannage">
+<h2>Dépannage</h2>
+<details><summary>Je ne reçois pas le code par e-mail</summary><p>Vérifiez les courriers indésirables et l'adresse saisie. Demandez un nouveau code quand le compte à rebours est terminé. Seul le dernier code reçu fonctionne.</p></details>
+<details><summary>Ma caméra ou mon micro ne marche pas</summary><p>Cliquez sur l'icône à gauche de l'adresse du site et autorisez la caméra et le micro, puis rechargez la page. Vérifiez que l'adresse commence par <b>https</b> et qu'aucun autre logiciel n'utilise la caméra.</p></details>
+<details><summary>Je n'entends personne pendant l'appel</summary><p>Si un bandeau « Appuyez pour activer le son » s'affiche, cliquez dessus. Vérifiez ensuite le haut-parleur choisi, avec la petite flèche à côté du micro.</p></details>
+<details><summary>L'appel affiche « Connexion impossible »</summary><p>Essayez un autre réseau : certains réseaux d'entreprise bloquent la vidéo. Si le problème continue, transmettez le message d'erreur à votre administrateur.</p></details>
+<details><summary>Le bouton pour entrer dans la réunion est grisé</summary><p>La salle ouvre 10 minutes avant l'heure prévue. Un compte à rebours indique le temps restant.</p></details>
+<details><summary>Mon collègue ne voit pas mon appel</summary><p>Il n'y a ni sonnerie ni notification. Il doit ouvrir ZALEKO : l'appel apparaît dans la discussion et sur l'accueil.</p></details>
+<details><summary>Mes anciens messages chiffrés sont illisibles</summary><p>Vous utilisez un nouvel appareil, ou les données du navigateur ont été effacées. Ces messages ne peuvent pas être récupérés sur cet appareil. Les nouveaux s'afficheront normalement.</p></details>
+<details><summary>Je ne peux plus modifier un message</summary><p>La modification est possible pendant 15 minutes, et jamais dans une discussion chiffrée. Supprimez le message pour tous, puis renvoyez-le.</p></details>
+<details><summary>« Traduire » n'apparaît pas dans le menu</summary><p>Votre navigateur ne sait pas traduire sur l'appareil. Essayez une version récente de Chrome ou d'Edge sur ordinateur.</p></details>
+<details><summary>L'envoi d'un fichier échoue</summary><p>Vérifiez sa taille et l'espace restant dans <b>Fichiers</b>. Videz la corbeille si l'espace est plein.</p></details>
+<details><summary>La salle que je veux est refusée</summary><p>Elle est déjà prise, ou un gestionnaire a refusé la demande. Consultez son planning et choisissez une autre heure ou une autre salle.</p></details>
+<details><summary>J'ai perdu mon téléphone ou mon ordinateur</summary><p>Depuis un autre appareil, ouvrez <b>Paramètres › Appareils et sécurité</b>, déconnectez l'appareil perdu et changez votre mot de passe.</p></details>
+</section>
+
+</main>
+</div>
+<footer>Guide de ZALEKO, version 0.1. Captures réalisées le 23 décembre 2026 avec une entreprise fictive.</footer>
+<dialog aria-label="Image agrandie"><div><p></p><button class="btn" type="button">Fermer</button></div><img src="data:," alt=""></dialog>
+<script src="guide.js"></script>
+</body>
+</html>
