@@ -68,6 +68,8 @@ export default defineNuxtConfig({
     blockedEmailDomains: '',
     // Rappels de réunion : secret du cron (Authorization: Bearer …) pour /api/cron/meeting-reminders.
     cronSecret: '',
+    // Espace « Fichiers » : NUXT_DRIVE_ORG_QUOTA_MB, place par organisation (stockée dans PostgreSQL : à régler selon l'offre d'hébergement).
+    driveOrgQuotaMb: 250,
     pwnedCheck: true,
     registerPerHour: 10,
   },
