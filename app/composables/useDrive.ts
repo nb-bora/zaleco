@@ -11,6 +11,8 @@ export interface DriveItem {
   owner: { id: string, name: string, avatarUrl: string | null }
   shared: boolean
   children: number
+  /** Personnes qui modifient ce document en ce moment. */
+  editors: string[]
   versionId: string | null
   updatedAt: string
   updatedBy: string | null
@@ -30,6 +32,14 @@ export const driveContentUrl = (base: string, id: string, opts: { download?: boo
   return `${base}/items/${id}/content${q ? `?${q}` : ''}`
 }
 export const canEditItem = (i: Pick<DriveItem, 'role'>) => i.role === 'editor' || i.role === 'owner'
+
+/** Message d'erreur de l'espace Fichiers. Quota (507) et éditeur absent (503) portent un texte utile, que errorMessage masque comme toute erreur 5xx. */
+export const driveError = (e: unknown) => (e as { data?: { data?: { message?: string } } })?.data?.data?.message ?? errorMessage(e)
+
+/** La modification en ligne est-elle activée (serveur de documents configuré) ? */
+export const useOffice = () => !!useRuntimeConfig().public.officeUrl
+/** Téléphone (l'écran, pas la fenêtre) : les documents s'y ouvrent en lecture seule. */
+export const isPhone = () => Math.min(screen.width, screen.height) < 600
 
 // ---------------------------------------------------------------- file d'envoi
 export interface DriveJob {
@@ -105,12 +115,10 @@ async function runJob(job: DriveJob, w: Work) {
       return
     }
     job.status = 'error'
-    job.error = statusOf(e) === 507 || (statusOf(e) ?? 0) < 500 ? messageOf(e) : errorMessage(e)
+    job.error = driveError(e)
     releaseUpload(w)
   }
 }
-// 507 (quota) porte un message utile, que errorMessage masque comme toute erreur 5xx.
-const messageOf = (e: unknown) => (e as { data?: { data?: { message?: string } } })?.data?.data?.message ?? errorMessage(e)
 
 function releaseUpload(w: Work) {
   if (!w.uploadId) return

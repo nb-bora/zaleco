@@ -2,8 +2,9 @@
 import {
   mdiFolderOutline, mdiFolderPlusOutline, mdiTrayArrowUp, mdiFolderUploadOutline, mdiFileUploadOutline, mdiMagnify, mdiViewGridOutline, mdiFormatListBulleted, mdiChevronRight, mdiChevronDown,
   mdiDotsVertical, mdiDownloadOutline, mdiPencilOutline, mdiFolderMoveOutline, mdiTrashCanOutline, mdiAccountPlusOutline, mdiInformationOutline, mdiRestore, mdiDeleteForeverOutline,
-  mdiEyeOutline, mdiAccountMultipleOutline, mdiAccountMultiple, mdiClose, mdiArrowUp, mdiArrowDown, mdiCloudAlertOutline, mdiDatabaseOutline, mdiHomeOutline,
+  mdiEyeOutline, mdiAccountMultipleOutline, mdiAccountMultiple, mdiClose, mdiArrowUp, mdiArrowDown, mdiCloudAlertOutline, mdiDatabaseOutline, mdiHomeOutline, mdiPlus, mdiFileDocumentEditOutline, mdiFileSwapOutline, mdiPencil,
 } from '@mdi/js'
+import { NEW_DOCUMENTS, officeInfo, type OfficeExt } from '../../shared/utils/office'
 import { DRIVE_MAX_FILE_BYTES, DRIVE_TRASH_DAYS, driveNameIssue, drivePreview, driveSize, driveType, splitName } from '../../shared/utils/drive'
 
 useHead({ title: 'Fichiers' })
@@ -105,11 +106,25 @@ const countOf = (n: number) => `${n} élément${n > 1 ? 's' : ''}`
 // ---------------------------------------------------------------- ouvrir, télécharger
 const previewId = ref<string | null>(null)
 const previewOpen = ref(false)
-const previewable = computed(() => items.value.filter(i => i.kind === 'file' && drivePreview(i.mime)))
+const previewable = computed(() => items.value.filter(i => i.kind === 'file' && drivePreview(i.mime) && !opensInEditor(i)))
 const previewItems = computed(() => (previewable.value.some(i => i.id === previewId.value) ? previewable.value : items.value.filter(i => i.id === previewId.value)))
+const office = useOffice()
+const opensInEditor = (i: DriveItem) => office && !!officeInfo(i)
+const phone = isPhone()
+const editsInEditor = (i: DriveItem) => office && !phone && !!officeInfo(i)?.editable && canEditItem(i)
+const openDoc = (i: DriveItem) => navigateTo({ path: `/document/${i.id}`, query: { org: orgId.value } })
+async function convert(i: DriveItem) {
+  say(`Conversion de « ${i.name} »…`)
+  try {
+    const copy = await api<DriveItem>(`${base.value}/items/${i.id}/convert`, { method: 'POST', timeout: 120_000 })
+    await refresh()
+    say(`Copie modifiable créée : « ${copy.name} ».`)
+  } catch (e) { say(driveError(e), { error: true }) }
+}
 function openItem(i: DriveItem) {
   if (inTrash.value) return
   if (i.kind === 'folder') { goFolder(i.id); return }
+  if (opensInEditor(i)) { openDoc(i); return }
   previewId.value = i.id
   previewOpen.value = true
 }
@@ -120,15 +135,16 @@ function download(list: DriveItem[]) {
 }
 
 // ---------------------------------------------------------------- créer, renommer
-const nameDialog = reactive({ open: false, item: null as DriveItem | null, value: '', error: '', busy: false })
+const nameDialog = reactive({ open: false, item: null as DriveItem | null, ext: null as OfficeExt | null, value: '', error: '', busy: false })
 const nameInput = ref<{ $el: HTMLElement }>()
-function askName(item: DriveItem | null) {
-  Object.assign(nameDialog, { open: true, item, value: item?.name ?? '', error: '', busy: false })
+function askName(item: DriveItem | null, doc: typeof NEW_DOCUMENTS[number] | null = null) {
+  Object.assign(nameDialog, { open: true, item, ext: doc?.ext ?? null, value: item?.name ?? doc?.name ?? '', error: '', busy: false })
   // Sélectionne le nom sans son extension, comme l'explorateur de fichiers.
   setTimeout(() => {
     const el = nameInput.value?.$el.querySelector('input')
     el?.focus()
     if (el && item) el.setSelectionRange(0, item.kind === 'file' ? splitName(item.name)[0].length : item.name.length)
+    else if (doc) el?.select()
   }, 120)
 }
 async function saveName() {
@@ -137,10 +153,15 @@ async function saveName() {
   nameDialog.busy = true
   try {
     if (nameDialog.item) await api(`${base.value}/items/${nameDialog.item.id}`, { method: 'PATCH', body: { name: nameDialog.value } })
-    else await api(`${base.value}/folders`, { method: 'POST', body: { name: nameDialog.value, parentId: folderId.value } })
+    else if (nameDialog.ext) {
+      const doc = await api<DriveItem>(`${base.value}/documents`, { method: 'POST', body: { name: nameDialog.value, ext: nameDialog.ext, parentId: folderId.value } })
+      nameDialog.open = false
+      await openDoc(doc)
+      return
+    } else await api(`${base.value}/folders`, { method: 'POST', body: { name: nameDialog.value, parentId: folderId.value } })
     nameDialog.open = false
     await load(true)
-  } catch (e) { nameDialog.error = errorMessage(e) } finally { nameDialog.busy = false }
+  } catch (e) { nameDialog.error = driveError(e) } finally { nameDialog.busy = false }
 }
 
 // ---------------------------------------------------------------- envoyer
@@ -244,7 +265,8 @@ const actions = computed(() => {
     ]
   }
   return [
-    { label: i.kind === 'folder' ? 'Ouvrir' : 'Aperçu', icon: i.kind === 'folder' ? mdiFolderOutline : mdiEyeOutline, run: () => openItem(i) },
+    { label: i.kind === 'folder' ? 'Ouvrir' : editsInEditor(i) ? 'Modifier' : opensInEditor(i) ? 'Ouvrir' : 'Aperçu', icon: i.kind === 'folder' ? mdiFolderOutline : editsInEditor(i) ? mdiFileDocumentEditOutline : mdiEyeOutline, run: () => openItem(i) },
+    ...(opensInEditor(i) && officeInfo(i)!.convertTo && !phone ? [{ label: 'Convertir pour modifier', icon: mdiFileSwapOutline, run: () => convert(i) }] : []),
     ...(i.kind === 'file' ? [{ label: 'Télécharger', icon: mdiDownloadOutline, run: () => download([i]) }] : []),
     ...(i.role === 'owner' ? [{ label: 'Partager', icon: mdiAccountPlusOutline, run: () => Object.assign(shareDialog, { open: true, item: i }) }] : []),
     ...(canEditItem(i) ? [{ label: 'Renommer', icon: mdiPencilOutline, run: () => askName(i) }] : []),
@@ -270,7 +292,17 @@ const empty = computed(() => {
   <div class="zk-page zk-fi" @dragenter="onEnter" @dragleave="onLeave" @dragover="e => isFiles(e) && e.preventDefault()" @drop.prevent="onDrop">
     <PageHeader :icon="mdiFolderOutline" title="Fichiers" subtitle="Les documents de votre organisation, rangés et partagés au même endroit.">
       <template #actions>
-        <v-btn variant="outlined" rounded="lg" :prepend-icon="mdiFolderPlusOutline" :disabled="!canAdd" data-test="new-folder" @click="askName(null)">Nouveau dossier</v-btn>
+        <v-btn v-if="!office || phone" variant="outlined" rounded="lg" :prepend-icon="mdiFolderPlusOutline" :disabled="!canAdd" data-test="new-folder" @click="askName(null)">Nouveau dossier</v-btn>
+        <v-menu v-else location="bottom end">
+          <template #activator="{ props: p }">
+            <v-btn v-bind="p" variant="outlined" rounded="lg" :prepend-icon="mdiPlus" :append-icon="mdiChevronDown" :disabled="!canAdd" data-test="new">Nouveau</v-btn>
+          </template>
+          <v-list density="comfortable" min-width="230">
+            <v-list-item v-for="d in NEW_DOCUMENTS" :key="d.ext" :title="d.label" :data-test="`new-${d.ext}`" @click="askName(null, d)"><template #prepend><DriveItemIcon :item="{ kind: 'file', name: `x.${d.ext}` }" class="mr-4" /></template></v-list-item>
+            <v-divider class="my-1" />
+            <v-list-item title="Dossier" data-test="new-folder" @click="askName(null)"><template #prepend><DriveItemIcon :item="{ kind: 'folder', name: '' }" class="mr-4" /></template></v-list-item>
+          </v-list>
+        </v-menu>
         <v-menu location="bottom end">
           <template #activator="{ props: p }">
             <v-btn v-bind="p" color="primary" variant="flat" rounded="lg" :prepend-icon="mdiTrayArrowUp" :append-icon="mdiChevronDown" :disabled="!canAdd" :loading="placing" data-test="upload">Envoyer</v-btn>
@@ -363,6 +395,7 @@ const empty = computed(() => {
               <button type="button" :disabled="inTrash" @click="openItem(i)">
                 <DriveItemIcon :item="i" />
                 <span class="zk-fi__nm"><span class="zk-fi__label"><span :title="i.name">{{ i.name }}</span><v-icon v-if="i.shared" :icon="mdiAccountMultiple" size="15" class="zk-subtle" aria-label="Partagé" /></span><small>{{ metaOf(i) }} · {{ inTrash ? `${daysLeft(i)} j restants` : formatListDate(i.updatedAt) }}</small></span>
+                <v-chip v-if="i.editors.length" size="x-small" color="primary" variant="tonal" :prepend-icon="mdiPencil" class="zk-fi__live" :title="`En cours de modification par ${i.editors.join(', ')}`" data-test="live">{{ i.editors.length > 1 ? `${i.editors.length} personnes` : i.editors[0] }}</v-chip>
               </button>
             </td>
             <td class="is-owner"><span><UserAvatar :id="i.owner.id" :name="i.owner.name" :src="i.owner.avatarUrl" :size="24" />{{ mine(i) ? 'Vous' : i.owner.name }}</span></td>
@@ -400,7 +433,7 @@ const empty = computed(() => {
     <v-dialog v-model="nameDialog.open" max-width="440">
       <v-card rounded="lg">
         <form @submit.prevent="saveName">
-          <v-card-title class="pt-5 px-6">{{ nameDialog.item ? 'Renommer' : 'Nouveau dossier' }}</v-card-title>
+          <v-card-title class="pt-5 px-6">{{ nameDialog.item ? 'Renommer' : nameDialog.ext ? NEW_DOCUMENTS.find(d => d.ext === nameDialog.ext)!.label : 'Nouveau dossier' }}</v-card-title>
           <v-card-text class="px-6 pb-2"><v-text-field ref="nameInput" v-model="nameDialog.value" label="Nom" variant="outlined" maxlength="120" :error-messages="nameDialog.error" autocomplete="off" data-test="name-input" @update:model-value="nameDialog.error = ''" /></v-card-text>
           <v-card-actions class="px-6 pb-5"><v-spacer /><v-btn variant="text" @click="nameDialog.open = false">Annuler</v-btn><v-btn type="submit" color="primary" variant="flat" :loading="nameDialog.busy" data-test="name-save">{{ nameDialog.item ? 'Renommer' : 'Créer' }}</v-btn></v-card-actions>
         </form>
@@ -462,6 +495,7 @@ $muted: rgba(var(--v-theme-on-surface), .62);
     .is-name { small { display: none; } button { display: flex; align-items: center; gap: 12px; max-width: 100%; min-height: 40px; padding: 0; font: inherit; text-align: left; color: rgb(var(--v-theme-on-surface)); background: none; border: 0; cursor: pointer; &:hover:not(:disabled) .zk-fi__label > span { text-decoration: underline; text-underline-offset: 3px; } &:disabled { cursor: default; } } }
   }
   &__nm { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; small { font-size: .78rem; color: $muted; } }
+  &__live { flex: none; max-width: 160px; }
   &__label { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
   &__grid { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
