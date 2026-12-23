@@ -13,7 +13,7 @@ export type AttachmentKind = 'image' | 'audio' | 'file'
 export type Preview = 'image' | 'pdf' | 'text' | null
 
 // Extensions exécutables ou capables d'exécuter du code côté destinataire : refusées d'emblée.
-const BLOCKED_EXT = new Set(['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'pif', 'cpl', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'ps1', 'psm1', 'jar', 'hta', 'lnk', 'reg', 'dll', 'sys', 'apk', 'app', 'dmg', 'iso', 'sh', 'bash', 'html', 'htm', 'xhtml', 'svg', 'swf'])
+export const BLOCKED_EXT = new Set(['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'pif', 'cpl', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'ps1', 'psm1', 'jar', 'hta', 'lnk', 'reg', 'dll', 'sys', 'apk', 'app', 'dmg', 'iso', 'sh', 'bash', 'html', 'htm', 'xhtml', 'svg', 'swf'])
 const TEXT_EXT = new Set(['txt', 'csv', 'md', 'json', 'log', 'xml', 'yaml', 'yml', 'ini', 'tsv'])
 
 const startsWith = (b: Buffer, sig: number[], at = 0) => sig.every((v, i) => b[at + i] === v)
@@ -57,7 +57,8 @@ function sniffAudio(b: Buffer): string | null {
 function looksLikeText(b: Buffer): boolean {
   const sample = b.subarray(0, Math.min(b.length, 8192))
   if (sample.includes(0)) return false
-  try { new TextDecoder('utf-8', { fatal: true }).decode(sample); return true } catch { return false }
+  // stream: true : l'échantillon peut s'arrêter au milieu d'un caractère accentué, ce n'est pas une erreur.
+  try { new TextDecoder('utf-8', { fatal: true }).decode(sample, { stream: true }); return true } catch { return false }
 }
 
 /**
