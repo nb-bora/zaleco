@@ -472,7 +472,7 @@ const menuItems = computed(() => {
   if (tr.supported && canCopy(m)) {
     if (shownTranslation(m)) items.push({ key: 'untranslate', label: 'Voir l\'original', icon: mdiTranslateOff, run: () => { delete translations[m.seq] } })
     else items.push({ key: 'translate', label: `Traduire en ${langName(tr.target.value)}`, icon: mdiTranslate, run: () => void translateMsg(m) })
-    items.push({ key: 'translate-other', label: 'Traduire dans une autre langue…', icon: mdiWeb, run: () => { trDialog.msg = m; trDialog.open = true } })
+    items.push({ key: 'translate-other', label: 'Traduire dans une autre langue…', icon: mdiWeb, run: () => { trDialog.msg = m; trDialog.mode = 'target'; trDialog.open = true } })
   }
   if (!m.deletedAt) items.push({ key: 'react', label: 'Réagir', icon: mdiEmoticonHappyOutline, keepOpen: true, run: () => { menu.more = !menu.more } })
   if (!m.deletedAt) items.push({ key: 'pin', label: isPinned(m) ? 'Détacher' : 'Épingler', icon: isPinned(m) ? mdiPinOff : mdiPin, run: () => void togglePin(m) })
@@ -485,23 +485,25 @@ const menuItems = computed(() => {
 
 // ---------------------------------------------------------------- traduction (sur l'appareil, rien n'est envoyé au serveur)
 const tr = useTranslation()
-interface Translation { state: 'loading' | 'done' | 'error', source: string, text?: string, from?: string, error?: string, retry?: 'Réessayer' | 'Continuer' }
+interface Translation { state: 'loading' | 'done' | 'error', source: string, text?: string, from?: string, error?: string, retry?: 'Réessayer' | 'Continuer' | 'Choisir la langue' }
 const translations = reactive<Record<number, Translation>>({})
-const trDialog = reactive<{ open: boolean, msg: Msg | null }>({ open: false, msg: null })
+/** mode « source » : l'utilisateur indique la langue du message quand le navigateur ne la reconnaît pas. */
+const trDialog = reactive<{ open: boolean, msg: Msg | null, mode: 'target' | 'source' }>({ open: false, msg: null, mode: 'target' })
 /** La traduction n'est montrée que si le message n'a pas été modifié depuis. */
 const shownTranslation = (m: Msg) => { const t = translations[m.seq]; return t && t.source === m.body ? t : null }
-async function translateMsg(m: Msg, to = tr.target.value) {
+async function translateMsg(m: Msg, to = tr.target.value, from?: string) {
   translations[m.seq] = { state: 'loading', source: m.body }
   try {
-    const r = await tr.translate(m.body, to)
+    const r = await tr.translate(m.body, to, from)
     translations[m.seq] = { state: 'done', source: m.body, text: r.text, from: r.from }
   } catch (e) {
-    translations[m.seq] = { state: 'error', source: m.body, error: (e as Error).message, retry: (e as { code?: string }).code === 'failed' ? 'Réessayer' : (e as { code?: string }).code === 'gesture' ? 'Continuer' : undefined }
+    translations[m.seq] = { state: 'error', source: m.body, error: (e as Error).message, retry: (e as { code?: string }).code === 'failed' ? 'Réessayer' : (e as { code?: string }).code === 'gesture' ? 'Continuer' : (e as { code?: string }).code === 'detect' ? 'Choisir la langue' : undefined }
   }
 }
 function pickTranslationLang(code: string) {
   const m = trDialog.msg
   trDialog.open = false
+  if (trDialog.mode === 'source') { if (m) void translateMsg(m, tr.target.value, code); return }
   tr.setTarget(code)
   if (m) void translateMsg(m, code)
 }
@@ -776,7 +778,8 @@ onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
                   </span>
                   <span v-else-if="shownTranslation(r.m)!.state === 'error'" class="zk-msg__tr-row">
                     <v-icon :icon="mdiAlertCircleOutline" size="13" /> {{ shownTranslation(r.m)!.error }}
-                    <button v-if="shownTranslation(r.m)!.retry" type="button" @click="translateMsg(r.m)">{{ shownTranslation(r.m)!.retry }}</button>
+                    <button v-if="shownTranslation(r.m)!.retry === 'Choisir la langue'" type="button" @click="trDialog.msg = r.m; trDialog.mode = 'source'; trDialog.open = true">Choisir la langue</button>
+                    <button v-else-if="shownTranslation(r.m)!.retry" type="button" @click="translateMsg(r.m)">{{ shownTranslation(r.m)!.retry }}</button>
                     <button v-else type="button" @click="delete translations[r.m.seq]">Fermer</button>
                   </span>
                   <template v-else>
@@ -872,13 +875,13 @@ onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
     <v-dialog v-model="trDialog.open" max-width="380">
       <v-card rounded="lg">
         <v-card-title class="d-flex align-center px-6 pt-5 pb-2">
-          Traduire dans…
+          {{ trDialog.mode === 'source' ? 'Langue de ce message' : 'Traduire dans…' }}
           <v-spacer />
           <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Fermer" @click="trDialog.open = false" />
         </v-card-title>
         <v-card-text class="px-3 pb-2">
           <v-list density="compact" class="zk-trlangs">
-            <v-list-item v-for="c in TRANSLATION_LANGS" :key="c" :title="langName(c)" :active="c === tr.target.value" @click="pickTranslationLang(c)" />
+            <v-list-item v-for="c in TRANSLATION_LANGS" :key="c" :title="langName(c)" :active="trDialog.mode === 'target' && c === tr.target.value" @click="pickTranslationLang(c)" />
           </v-list>
         </v-card-text>
         <p class="zk-muted text-caption px-6 pb-5 mb-0">La traduction se fait sur votre appareil : le texte n'est envoyé à aucun serveur. La première fois, le navigateur télécharge la langue.</p>

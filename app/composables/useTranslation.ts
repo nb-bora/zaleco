@@ -15,7 +15,8 @@ interface DetectorCtor { create: (o?: { monitor?: (m: Monitor) => void }) => Pro
 export const TRANSLATION_LANGS = ['fr', 'en', 'es', 'pt', 'de', 'it', 'nl', 'ar', 'zh', 'ja', 'ko', 'ru', 'tr', 'pl', 'hi'] as const
 
 /** « gesture » : le navigateur exige un nouveau clic pour télécharger un modèle de langue (le clic précédent a servi au modèle de détection). */
-export type TranslateFailure = 'same-language' | 'unknown-language' | 'unsupported' | 'gesture' | 'failed'
+/** « detect » : la langue du message n'a pas pu être déterminée automatiquement (l'utilisateur peut la choisir). */
+export type TranslateFailure = 'same-language' | 'detect' | 'unsupported' | 'gesture' | 'failed'
 export class TranslateError extends Error {
   constructor(public code: TranslateFailure, message: string) { super(message) }
 }
@@ -46,23 +47,31 @@ export function useTranslation() {
   const monitor = (m: Monitor) => { download.value = 0; m.addEventListener('downloadprogress', e => (download.value = e.loaded)) }
 
   /** À appeler depuis un geste de l'utilisateur (clic) : le navigateur l'exige pour télécharger un modèle. */
-  async function translate(text: string, to = target.value): Promise<{ text: string, from: string }> {
-    if (!supported) throw new TranslateError('unsupported', 'Ce navigateur ne sait pas traduire sur l\'appareil.')
-    const T = (globalThis as unknown as { Translator: TranslatorCtor }).Translator
-    const D = (globalThis as unknown as { LanguageDetector: DetectorCtor }).LanguageDetector
+  /** Langue du texte : null si le navigateur ne la reconnaît pas avec assez de certitude ; lève 'detect' si la détection est hors service. */
+  async function detect(D: DetectorCtor, text: string): Promise<string | null> {
     try {
       if (!detector) {
         detector = D.create({ monitor })
         detector.catch(() => { detector = null })
       }
-      let best: { detectedLanguage: string | null, confidence: number } | undefined
-      try { [best] = await (await detector).detect(text) } catch (e) {
-        // Le navigateur n'a pas (ou ne peut pas télécharger) le modèle de détection : on le dit plutôt que de deviner la langue.
-        if ((e as Error).name === 'NotSupportedError') throw new TranslateError('unsupported', 'La détection de la langue n\'est pas disponible sur cet appareil.')
-        throw e
-      }
-      const from = best?.detectedLanguage && best.detectedLanguage !== 'und' && best.confidence >= 0.5 ? best.detectedLanguage.split('-')[0]! : null
-      if (!from) throw new TranslateError('unknown-language', 'La langue de ce message n\'a pas pu être reconnue.')
+      const [best] = await (await detector).detect(text)
+      return best?.detectedLanguage && best.detectedLanguage !== 'und' && best.confidence >= 0.5 ? best.detectedLanguage.split('-')[0]! : null
+    } catch (e) {
+      // Le rejet peut ne pas être une Error : on n'en lit rien sans précaution, et on garde la trace pour le diagnostic.
+      console.error('[traduction] détection de la langue impossible', e)
+      detector = null
+      throw new TranslateError('detect', 'Le navigateur n\'a pas pu reconnaître la langue de ce message.')
+    }
+  }
+
+  /** from : langue du message si l'utilisateur l'a choisie (sinon détectée par le navigateur). */
+  async function translate(text: string, to = target.value, chosenFrom?: string): Promise<{ text: string, from: string }> {
+    if (!supported) throw new TranslateError('unsupported', 'Ce navigateur ne sait pas traduire sur l\'appareil.')
+    const T = (globalThis as unknown as { Translator: TranslatorCtor }).Translator
+    const D = (globalThis as unknown as { LanguageDetector: DetectorCtor }).LanguageDetector
+    try {
+      const from = chosenFrom ?? await detect(D, text)
+      if (!from) throw new TranslateError('detect', 'La langue de ce message n\'a pas pu être reconnue avec certitude.')
       if (from === to) throw new TranslateError('same-language', `Ce message est déjà en ${langName(to)}.`)
       const pair = { sourceLanguage: from, targetLanguage: to }
       if (await T.availability(pair) === 'unavailable') throw new TranslateError('unsupported', `Traduction ${langName(from)} → ${langName(to)} indisponible sur cet appareil.`)
@@ -80,9 +89,10 @@ export function useTranslation() {
     } catch (e) {
       if (e instanceof TranslateError) throw e
       console.error('[traduction]', e)
-      const name = (e as Error).name
+      const err = e instanceof Error ? e : null
+      const name = err?.name ?? 'erreur inconnue'
       if (name === 'NotAllowedError') throw new TranslateError('gesture', 'Le navigateur demande un nouveau clic pour télécharger la langue : cliquez sur « Continuer ».')
-      throw new TranslateError('failed', `La traduction a échoué (${name}${(e as Error).message ? ` : ${(e as Error).message.slice(0, 120)}` : ''}).`)
+      throw new TranslateError('failed', `La traduction a échoué (${name}${err?.message ? ` : ${err.message.slice(0, 120)}` : e && !err ? ` : ${String(e).slice(0, 120)}` : ''}).`)
     } finally {
       download.value = null
     }
