@@ -45,8 +45,8 @@ const unreadMarker = ref<number | null>(null) // seq du premier message non lu �
 const syncError = ref(false)
 
 const scroller = ref<HTMLElement | null>(null)
-const atBottom = ref(true)
 const wall = ref<{ setScroll: (top: number) => void } | null>(null)
+const atBottom = ref(true)
 const newBelow = ref(0)
 
 const lastSeq = computed(() => messages.value.at(-1)?.seq ?? 0)
@@ -529,8 +529,8 @@ function markRead() {
 function onScroll() {
   const el = scroller.value
   if (!el) return
-  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
   wall.value?.setScroll(el.scrollTop)
+  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
   if (atBottom.value) {
     newBelow.value = 0
     markRead()
@@ -605,6 +605,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
 
 <template>
   <div class="zk-thread" @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="onDragLeave" @drop.prevent="onDrop" @keydown.esc="cancelCompose">
+    <ChatWallpaper ref="wall" :conv-id="convId" />
     <!-- En-tête -->
     <header class="zk-thread__head">
       <v-btn v-if="mobile" :icon="mdiArrowLeft" variant="text" :active="false" to="/discussions" aria-label="Retour aux discussions" class="ml-n2" />
@@ -615,32 +616,37 @@ onBeforeUnmount(() => clearTimeout(readTimer))
         </span>
         <v-avatar v-else size="40" color="secondary" variant="tonal"><v-icon :icon="mdiAccountGroup" /></v-avatar>
         <div class="zk-thread__title">
-    <ChatWallpaper ref="wall" :conv-id="convId" />
           <div class="zk-thread__name">{{ title }}</div>
           <div class="zk-thread__sub" :class="{ 'is-online': peerStatus?.online }" aria-live="polite">{{ subtitle }}</div>
         </div>
       </template>
-      <v-skeleton-loader v-else type="list-item-avatar" class="flex-1-1 bg-transparent" />
+      <v-skeleton-loader v-else-if="state === 'loading'" type="list-item-avatar" class="flex-1-1 bg-transparent" />
+      <!-- Conversation introuvable ou en erreur : un titre neutre, pas de squelette qui tourne dans le vide. -->
+      <div v-else class="zk-thread__title"><div class="zk-thread__name">Discussion</div></div>
       <v-spacer />
+      <!-- Sans conversation chargée on ne montre ni appel ni étiquette de sécurité : on ne sait encore rien de son état réel. -->
+      <template v-if="conv">
       <v-tooltip text="Appel vocal" location="bottom">
         <template #activator="{ props }">
-          <v-btn v-bind="props" :icon="mdiPhoneOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" :disabled="!conv" aria-label="Démarrer un appel vocal" @click="meetings.start({ conversationId: convId, audioOnly: true })" />
+          <v-btn v-bind="props" :icon="mdiPhoneOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" aria-label="Démarrer un appel vocal" @click="meetings.start({ conversationId: convId, audioOnly: true })" />
         </template>
       </v-tooltip>
       <v-tooltip text="Appel vidéo" location="bottom">
         <template #activator="{ props }">
-          <v-btn v-bind="props" :icon="mdiVideoOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" :disabled="!conv" aria-label="Démarrer un appel vidéo" @click="meetings.start({ conversationId: convId })" />
+          <v-btn v-bind="props" :icon="mdiVideoOutline" variant="tonal" color="primary" size="small" :loading="meetings.starting.value" aria-label="Démarrer un appel vidéo" @click="meetings.start({ conversationId: convId })" />
         </template>
       </v-tooltip>
-      <!-- Transparence : l'étiquette dit exactement ce qui protège cette conversation. -->
+      <!-- Transparence : l'étiquette dit exactement ce qui protège cette conversation. Sur mobile, une icône seule laisse sa place au nom. -->
       <v-tooltip max-width="340" location="bottom end" @update:model-value="v => v && loadFingerprints()">
         <template #activator="{ props }">
-          <v-chip v-if="conv?.e2ee" v-bind="props" size="small" variant="tonal" color="success" :prepend-icon="mdiLockOutline" class="zk-thread__e2ee">
-            {{ mobile ? 'E2EE' : 'Chiffré de bout en bout' }}
-          </v-chip>
-          <v-chip v-else v-bind="props" size="small" variant="tonal" :prepend-icon="mdiLockOpenVariantOutline" class="zk-thread__e2ee">
-            {{ mobile ? 'Non E2EE' : 'Non chiffré de bout en bout' }}
-          </v-chip>
+          <template v-if="mobile">
+            <v-btn v-if="conv.e2ee" v-bind="props" :icon="mdiLockOutline" size="small" variant="tonal" color="success" aria-label="Conversation chiffrée de bout en bout : détails" class="zk-thread__e2ee" />
+            <v-btn v-else v-bind="props" :icon="mdiLockOpenVariantOutline" size="small" variant="tonal" aria-label="Conversation non chiffrée de bout en bout : détails" class="zk-thread__e2ee" />
+          </template>
+          <template v-else>
+            <v-chip v-if="conv.e2ee" v-bind="props" size="small" variant="tonal" color="success" :prepend-icon="mdiLockOutline" class="zk-thread__e2ee">Chiffré de bout en bout</v-chip>
+            <v-chip v-else v-bind="props" size="small" variant="tonal" :prepend-icon="mdiLockOpenVariantOutline" class="zk-thread__e2ee">Non chiffré de bout en bout</v-chip>
+          </template>
         </template>
         <template v-if="conv?.e2ee">
           Seuls vous et votre interlocuteur pouvez lire ces messages : le serveur ne voit que du chiffré.
@@ -656,6 +662,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
           Cette conversation a été créée avant l'activation du chiffrement de bout en bout.
         </template>
       </v-tooltip>
+      </template>
     </header>
 
     <!-- Appel en cours dans cette discussion : sans cela, l'autre personne ne saurait pas qu'on l'appelle. -->
@@ -1051,7 +1058,8 @@ onBeforeUnmount(() => clearTimeout(readTimer))
     &:focus-visible { opacity: 1; outline: 2px solid rgb(var(--v-theme-primary)); }
   }
   &:hover &__more, &__bubble:focus-within &__more { opacity: 0.8; }
-  @media (hover: none) { &__more { opacity: 0.6; } }
+  // Sur écran tactile la flèche d'actions est toujours visible : on lui réserve sa place pour qu'elle ne recouvre ni le texte ni l'heure.
+  @media (hover: none) { &__more { opacity: 0.6; } &__bubble { padding-right: 30px; } }
   &.is-flash &__bubble { animation: zk-flash 1.6s ease-out; }
   &__sender {
     font-size: 0.75rem;

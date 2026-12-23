@@ -64,13 +64,13 @@ defineExpose({ setScroll })
   overflow: hidden;
   pointer-events: none;
   contain: strict;
-  --wall-doodle: 0.12;
-  --wall-glint: 0.3;
+  --wall-doodle: 0.085;
+  --wall-glint: 0.2;
   background:
     radial-gradient(80% 40% at 50% 0%, rgba(var(--v-theme-primary), 0.05), transparent 70%),
     color-mix(in srgb, rgb(var(--wall-rgb)) 5%, rgb(var(--v-theme-background)));
 }
-.v-theme--zalekoDark .zk-wall { --wall-doodle: 0.085; --wall-glint: 0.26; }
+.v-theme--zalekoDark .zk-wall { --wall-doodle: 0.065; --wall-glint: 0.18; }
 // Fond neutre : on garde exactement la couleur de fond du thème.
 .zk-wall:not(.zk-wall--tinted) {
   background:

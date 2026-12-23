@@ -105,7 +105,7 @@ usePolling(() => convs.refresh(), 8000)
             <span class="zk-org__badge">{{ initials(session.currentOrg.value?.name ?? '?') }}</span>
             <span class="zk-org__text">
               <span class="zk-org__name">{{ session.currentOrg.value?.name }}</span>
-              <span class="zk-org__meta">{{ session.currentOrg.value?.memberCount }} membre{{ (session.currentOrg.value?.memberCount ?? 0) > 1 ? 's' : '' }}</span>
+              <span class="zk-org__meta">{{ session.currentOrg.value?.kind === 'personal' ? 'Espace personnel · ' : '' }}{{ session.currentOrg.value?.memberCount }} membre{{ (session.currentOrg.value?.memberCount ?? 0) > 1 ? 's' : '' }}</span>
             </span>
             <v-icon :icon="mdiUnfoldMoreHorizontal" size="18" class="zk-subtle" />
           </button>

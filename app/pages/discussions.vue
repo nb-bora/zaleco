@@ -137,7 +137,7 @@ watch(() => route.query.nouveau, (v) => {
               <div class="zk-conv__row">
                 <span class="zk-conv__preview">
                   <ReceiptTicks v-if="myLastState(c)" :state="myLastState(c)!" :size="14" class="mr-1" />
-                  <v-icon v-if="c.last?.encrypted" :icon="mdiLockOutline" size="12" class="mr-1" />{{ preview(c) }}
+                  {{ preview(c) }}
                 </span>
                 <span v-if="convs.unread(c)" class="zk-conv__badge" :aria-label="`${convs.unread(c)} non lus`">{{ convs.unread(c) > 99 ? '99+' : convs.unread(c) }}</span>
               </div>
