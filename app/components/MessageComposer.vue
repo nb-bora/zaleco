@@ -2,7 +2,7 @@
 import { mdiSend, mdiPaperclip, mdiEmoticonOutline, mdiMicrophone, mdiClose, mdiDeleteOutline, mdiAlertCircleOutline, mdiRefresh } from '@mdi/js'
 
 const emit = defineEmits<{ send: [payload: { body: string, attachments: Att[] }] }>()
-const props = defineProps<{ disabled?: boolean, placeholder?: string, uploadBase?: string }>()
+const props = defineProps<{ disabled?: boolean, placeholder?: string, uploadBase?: string, encrypt?: boolean }>()
 
 const MAX = 8000
 const text = ref('')
@@ -35,7 +35,7 @@ async function runUpload(p: Pending) {
   p.progress = 0
   p.abort = new AbortController()
   try {
-    p.att = await uploadAttachment(props.uploadBase!, p.file, { ...p.meta, name: p.name, signal: p.abort.signal, onProgress: r => (p.progress = r) })
+    p.att = await uploadAttachment(props.uploadBase!, p.file, { ...p.meta, name: p.name, signal: p.abort.signal, encrypt: props.encrypt, onProgress: r => (p.progress = r) })
     p.status = 'done'
   } catch (e) {
     if ((e as { aborted?: boolean }).aborted) return

@@ -78,12 +78,13 @@ export default defineEventHandler(async (event) => {
 /**
  * Conversation chiffrée : l'enveloppe doit venir d'un appareil actif de l'expéditeur, ne cibler que des appareils
  * actifs des participants, et couvrir au moins un appareil de chaque autre participant (sinon le message serait perdu).
- * Les pièces jointes ne sont pas encore chiffrées : elles sont refusées ici plutôt que d'être envoyées en clair.
+ * Le texte ne voyage que dans l'enveloppe (body vide). Les pièces jointes sont autorisées : ce sont des blobs déjà chiffrés
+ * par le navigateur (le téléversement vers une conversation chiffrée refuse tout fichier en clair), leur clé est dans l'enveloppe.
  */
 async function checkEnvelope(tx: Tx, convId: string, userId: string, body: z.infer<typeof Body>) {
   const env = body.ciphertext
-  if (!env || body.body || body.attachmentIds.length)
-    throw createError({ statusCode: 400, message: "Cette conversation est chiffrée de bout en bout : seuls les messages texte chiffrés sont acceptés pour l'instant.", data: { code: 'E2EE_REQUIRED' } })
+  if (!env || body.body)
+    throw createError({ statusCode: 400, message: 'Cette conversation est chiffrée de bout en bout : le message doit être chiffré (texte et clés des fichiers dans l\'enveloppe).', data: { code: 'E2EE_REQUIRED' } })
   const rows = await tx`
     SELECT d.id, d.user_id FROM e2ee_devices d JOIN conversation_members m ON m.user_id = d.user_id
      WHERE m.conversation_id = ${convId} AND d.revoked_at IS NULL`

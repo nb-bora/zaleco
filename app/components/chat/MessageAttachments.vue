@@ -14,6 +14,16 @@ function ratio(a: Att) {
   return a.width && a.height ? `${a.width} / ${a.height}` : '4 / 3'
 }
 const failed = reactive<Record<string, boolean>>({})
+
+// Source de chaque image / vocal : directe pour un fichier en clair, déchiffrée localement pour un fichier chiffré de bout en bout.
+const srcs = reactive<Record<string, string>>({})
+watch(() => props.items, (items) => {
+  for (const a of items) {
+    if (a.kind === 'file' || srcs[a.id] || failed[a.id]) continue
+    if (!a.e2ee) { srcs[a.id] = attachmentUrl(props.base, a.id); continue }
+    attachmentSrc(props.base, a).then(u => (srcs[a.id] = u), () => (failed[a.id] = true))
+  }
+}, { immediate: true, deep: true })
 </script>
 
 <template>
@@ -23,13 +33,14 @@ const failed = reactive<Record<string, boolean>>({})
         v-for="(a, i) in shownImages" :key="a.id" type="button" class="zk-att__img" :aria-label="`Ouvrir l'image ${a.name}`"
         :style="images.length === 1 ? { aspectRatio: ratio(a) } : undefined" @click="emit('open', a)"
       >
-        <img v-if="!failed[a.id]" :src="attachmentUrl(base, a.id)" :alt="a.name" loading="lazy" decoding="async" @error="failed[a.id] = true">
-        <span v-else class="zk-att__broken">Image indisponible</span>
+        <img v-if="srcs[a.id] && !failed[a.id]" :src="srcs[a.id]" :alt="a.name" loading="lazy" decoding="async" @error="failed[a.id] = true">
+        <span v-else-if="failed[a.id]" class="zk-att__broken">Image indisponible</span>
+        <span v-else class="zk-att__broken">Déchiffrement…</span>
         <span v-if="hidden > 0 && i === shownImages.length - 1" class="zk-att__more">+{{ hidden }}</span>
       </button>
     </div>
 
-    <ChatVoicePlayer v-for="a in audios" :key="a.id" :src="attachmentUrl(base, a.id)" :duration-ms="a.durationMs" :waveform="a.waveform" :mine="mine" />
+    <ChatVoicePlayer v-for="a in audios" :key="a.id" :src="srcs[a.id] ?? null" :broken="failed[a.id]" :duration-ms="a.durationMs" :waveform="a.waveform" :mine="mine" />
 
     <div v-for="a in files" :key="a.id" class="zk-att__file">
       <button type="button" class="zk-att__file-main" :disabled="!a.preview" :aria-label="a.preview ? `Aperçu de ${a.name}` : a.name" @click="a.preview && emit('open', a)">
@@ -40,7 +51,7 @@ const failed = reactive<Record<string, boolean>>({})
         </span>
       </button>
       <v-btn v-if="a.preview" :icon="mdiEyeOutline" variant="text" size="small" density="comfortable" :aria-label="`Aperçu de ${a.name}`" @click="emit('open', a)" />
-      <v-btn :href="attachmentUrl(base, a.id, true)" :icon="mdiDownloadOutline" variant="text" size="small" density="comfortable" :aria-label="`Télécharger ${a.name}`" download />
+      <v-btn :href="a.e2ee ? undefined : attachmentUrl(base, a.id, true)" :icon="mdiDownloadOutline" variant="text" size="small" density="comfortable" :aria-label="`Télécharger ${a.name}`" :download="a.e2ee ? undefined : ''" @click="a.e2ee && saveAttachment(base, a)" />
     </div>
   </div>
 </template>

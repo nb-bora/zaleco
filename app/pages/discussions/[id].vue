@@ -7,6 +7,7 @@ import {
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
+import { packMessage, unpackMessage } from '../../../shared/utils/e2ee-files'
 import { lastSeenLabel, receiptState, type PeerReceipt } from '../../../shared/utils/receipts'
 import type { MeetingSummary } from '~/composables/useMeetings'
 
@@ -181,8 +182,12 @@ async function openMsgs(list: Msg[]): Promise<Msg[]> {
   const out: Msg[] = []
   for (const m of [...list].sort((a, b) => a.seq - b.seq)) { // dans l'ordre : c'est celui du ratchet
     if (!m.ciphertext) { out.push(m); continue }
-    const text = await e2ee.decrypt(convId, { clientMsgId: m.clientMsgId, ciphertext: m.ciphertext })
-    out.push({ ...m, body: text ?? '', undecryptable: text === null })
+    const plain = await e2ee.decrypt(convId, { clientMsgId: m.clientMsgId, ciphertext: m.ciphertext })
+    if (plain === null) { out.push({ ...m, body: '', undecryptable: true }); continue }
+    // Les fichiers joints (clés et métadonnées) voyagent dans le texte chiffré ; on ne garde que ceux que le serveur lie bien à ce message.
+    const { text, atts } = unpackMessage(plain)
+    const linked = new Set((m.attachments ?? []).map(a => a.id))
+    out.push({ ...m, body: text, attachments: atts.filter(a => linked.has(a.id)).map(sealedToAtt), undecryptable: false })
   }
   return out
 }
@@ -193,14 +198,15 @@ async function deliver(o: Outgoing) {
   o.error = undefined
   try {
     // Conversation chiffrée : le texte est chiffré ici, dans le navigateur ; le serveur ne reçoit que l'enveloppe.
-    if (conv.value?.e2ee && !o.envelope) o.envelope = await e2ee.encrypt(convId, o.clientMsgId, o.body)
+    // Les fichiers sont déjà chiffrés ; leur clé part dans l'enveloppe, avec le texte.
+    if (conv.value?.e2ee && !o.envelope) o.envelope = await e2ee.encrypt(convId, o.clientMsgId, packMessage(o.body, o.attachments.filter(a => a.e2ee).map(attToSealed)))
     const replyTo = o.replyTo?.seq
-    const payload = o.envelope ? { clientMsgId: o.clientMsgId, ciphertext: o.envelope, replyTo } : { clientMsgId: o.clientMsgId, body: o.body, attachmentIds: o.attachments.map(a => a.id), replyTo }
+    const payload = o.envelope ? { clientMsgId: o.clientMsgId, ciphertext: o.envelope, replyTo, attachmentIds: o.attachments.map(a => a.id) } : { clientMsgId: o.clientMsgId, body: o.body, attachmentIds: o.attachments.map(a => a.id), replyTo }
     const res = await api<{ message: Msg }>(`${base}/messages`, { method: 'POST', body: payload })
     const [shown] = await openMsgs([res.message])
     merge([shown!])
     convs.markReadLocally(convId, res.message.seq)
-    if (conv.value) conv.value.last = { body: shown!.body, senderId: res.message.senderId, at: res.message.createdAt, seq: res.message.seq, encrypted: false, attachment: res.message.attachments[0]?.kind ?? null }
+    if (conv.value) conv.value.last = { body: shown!.body, senderId: res.message.senderId, at: res.message.createdAt, seq: res.message.seq, encrypted: false, attachment: shown!.attachments[0]?.kind ?? null }
     await nextTick()
     scrollToBottom(true)
   } catch (e) {
@@ -600,7 +606,7 @@ async function loadLiveCall() {
 onMounted(loadInitial)
 usePolling(sync, 2500)
 usePolling(loadLiveCall, 6000)
-onBeforeUnmount(() => clearTimeout(readTimer))
+onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
 </script>
 
 <template>
@@ -874,7 +880,7 @@ onBeforeUnmount(() => clearTimeout(readTimer))
       <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Annuler la modification" @click="cancelEdit" />
     </div>
 
-    <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="conv?.e2ee || editing ? undefined : base" @send="send" />
+    <MessageComposer v-if="state === 'ready'" ref="composer" :placeholder="conv ? `Message à ${title}` : undefined" :upload-base="editing ? undefined : base" :encrypt="!!conv?.e2ee" @send="send" />
 
     <ChatForwardDialog v-model="fwd.open" :text="fwd.text" :from-e2ee="conv?.e2ee" :from-conv-id="convId" @sent="onForwarded" />
 

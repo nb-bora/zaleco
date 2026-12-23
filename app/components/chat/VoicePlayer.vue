@@ -2,14 +2,16 @@
 import { mdiPlay, mdiPause } from '@mdi/js'
 
 // Lecteur de message vocal : forme d'onde cliquable, durée, vitesse 1× / 1,5× / 2×. Un seul vocal joue à la fois.
-const props = defineProps<{ src: string, durationMs: number | null, waveform: number[] | null, mine?: boolean }>()
+// src est null tant qu'un vocal chiffré n'est pas déchiffré ; broken = le déchiffrement a échoué.
+const props = defineProps<{ src: string | null, durationMs: number | null, waveform: number[] | null, mine?: boolean, broken?: boolean }>()
 
 const audio = ref<HTMLAudioElement | null>(null)
 const playing = ref(false)
 const current = ref(0)
 const total = ref((props.durationMs ?? 0) / 1000)
 const rate = ref(1)
-const failed = ref(false)
+const playFailed = ref(false)
+const failed = computed(() => playFailed.value || !!props.broken)
 
 const bars = computed(() => (props.waveform?.length ? props.waveform : Array.from({ length: 40 }, (_, i) => 30 + ((i * 37) % 50))))
 const progress = computed(() => (total.value ? Math.min(1, current.value / total.value) : 0))
@@ -24,7 +26,7 @@ async function toggle() {
   if (!a) return
   if (playing.value) { a.pause(); return }
   bus.value = me
-  try { await a.play() } catch { failed.value = true }
+  try { await a.play() } catch { playFailed.value = true }
 }
 function seek(e: MouseEvent) {
   const a = audio.value
@@ -47,10 +49,10 @@ function onMeta() {
 <template>
   <div class="zk-voice" :class="{ 'is-mine': mine, 'is-failed': failed }">
     <audio
-      ref="audio" :src="src" preload="metadata" @loadedmetadata="onMeta" @play="playing = true" @pause="playing = false"
-      @ended="playing = false; current = 0" @timeupdate="current = audio?.currentTime ?? 0" @error="failed = true"
+      ref="audio" :src="src ?? undefined" preload="metadata" @loadedmetadata="onMeta" @play="playing = true" @pause="playing = false"
+      @ended="playing = false; current = 0" @timeupdate="current = audio?.currentTime ?? 0" @error="src && (playFailed = true)"
     />
-    <button type="button" class="zk-voice__btn" :aria-label="playing ? 'Pause' : 'Écouter le message vocal'" :disabled="failed" @click="toggle">
+    <button type="button" class="zk-voice__btn" :aria-label="playing ? 'Pause' : 'Écouter le message vocal'" :disabled="failed || !src" @click="toggle">
       <v-icon :icon="playing ? mdiPause : mdiPlay" size="22" />
     </button>
     <div class="zk-voice__body">
