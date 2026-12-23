@@ -3,7 +3,7 @@ import {
   mdiArrowLeft, mdiAccountGroup, mdiClockOutline, mdiAlertCircle, mdiRefresh,
   mdiArrowDown, mdiVideoOutline, mdiLockOpenVariantOutline, mdiLockOutline, mdiChatOutline, mdiMessageAlertOutline,
   mdiReply, mdiChevronDown, mdiClose, mdiPlus, mdiPencilOutline, mdiDeleteOutline, mdiCancel, mdiShare, mdiPin, mdiPinOff, mdiStar, mdiStarOutline, mdiStarOff,
-  mdiInformationOutline, mdiContentCopy, mdiEmoticonHappyOutline, mdiPhoneOutline, mdiPhoneInTalkOutline,
+  mdiInformationOutline, mdiContentCopy, mdiTranslate, mdiTranslateOff, mdiWeb, mdiAlertCircleOutline, mdiEmoticonHappyOutline, mdiPhoneOutline, mdiPhoneInTalkOutline,
 } from '@mdi/js'
 import { useDisplay } from 'vuetify'
 import type { Envelope } from '~/utils/e2ee/engine'
@@ -469,6 +469,11 @@ const menuItems = computed(() => {
   if (!m.deletedAt) items.push({ key: 'info', label: 'Infos du message', icon: mdiInformationOutline, run: () => { info.msg = m; info.open = true } })
   if (!m.deletedAt) items.push({ key: 'reply', label: 'Répondre', icon: mdiReply, run: () => startReply(m) })
   if (canCopy(m)) items.push({ key: 'copy', label: 'Copier', icon: mdiContentCopy, run: () => copyMessage(m) })
+  if (tr.supported && canCopy(m)) {
+    if (shownTranslation(m)) items.push({ key: 'untranslate', label: 'Voir l\'original', icon: mdiTranslateOff, run: () => { delete translations[m.seq] } })
+    else items.push({ key: 'translate', label: `Traduire en ${langName(tr.target.value)}`, icon: mdiTranslate, run: () => void translateMsg(m) })
+    items.push({ key: 'translate-other', label: 'Traduire dans une autre langue…', icon: mdiWeb, run: () => { trDialog.msg = m; trDialog.open = true } })
+  }
   if (!m.deletedAt) items.push({ key: 'react', label: 'Réagir', icon: mdiEmoticonHappyOutline, keepOpen: true, run: () => { menu.more = !menu.more } })
   if (!m.deletedAt) items.push({ key: 'pin', label: isPinned(m) ? 'Détacher' : 'Épingler', icon: isPinned(m) ? mdiPinOff : mdiPin, run: () => void togglePin(m) })
   if (!m.deletedAt) items.push({ key: 'star', label: m.starred ? 'Retirer des favoris' : 'Mettre en favori', icon: m.starred ? mdiStarOff : mdiStarOutline, run: () => void toggleStar(m) })
@@ -477,6 +482,29 @@ const menuItems = computed(() => {
   items.push({ key: 'delete', label: 'Supprimer', icon: mdiDeleteOutline, danger: true, separated: true, run: () => askDelete(m) })
   return items
 })
+
+// ---------------------------------------------------------------- traduction (sur l'appareil, rien n'est envoyé au serveur)
+const tr = useTranslation()
+interface Translation { state: 'loading' | 'done' | 'error', source: string, text?: string, from?: string, error?: string, retry?: boolean }
+const translations = reactive<Record<number, Translation>>({})
+const trDialog = reactive<{ open: boolean, msg: Msg | null }>({ open: false, msg: null })
+/** La traduction n'est montrée que si le message n'a pas été modifié depuis. */
+const shownTranslation = (m: Msg) => { const t = translations[m.seq]; return t && t.source === m.body ? t : null }
+async function translateMsg(m: Msg, to = tr.target.value) {
+  translations[m.seq] = { state: 'loading', source: m.body }
+  try {
+    const r = await tr.translate(m.body, to)
+    translations[m.seq] = { state: 'done', source: m.body, text: r.text, from: r.from }
+  } catch (e) {
+    translations[m.seq] = { state: 'error', source: m.body, error: (e as Error).message, retry: (e as { code?: string }).code === 'failed' }
+  }
+}
+function pickTranslationLang(code: string) {
+  const m = trDialog.msg
+  trDialog.open = false
+  tr.setTarget(code)
+  if (m) void translateMsg(m, code)
+}
 
 const canCopy = (m: Msg) => !m.deletedAt && !m.undecryptable && !!m.body.trim()
 const copied = ref(false)
@@ -741,6 +769,21 @@ onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
                 <span v-if="r.m.deletedAt" class="zk-msg__text zk-msg__gone"><v-icon :icon="mdiCancel" size="14" /> {{ r.mine ? 'Vous avez supprimé ce message' : 'Ce message a été supprimé' }}</span>
                 <span v-else-if="r.m.undecryptable" class="zk-msg__text zk-msg__locked"><v-icon :icon="mdiLockOutline" size="14" /> Message chiffré illisible sur cet appareil</span>
                 <span v-else-if="r.m.body" class="zk-msg__text">{{ r.m.body }}</span>
+                <div v-if="!r.m.deletedAt && shownTranslation(r.m)" class="zk-msg__tr" aria-live="polite">
+                  <span v-if="shownTranslation(r.m)!.state === 'loading'" class="zk-msg__tr-row">
+                    <v-progress-circular indeterminate size="12" width="2" />
+                    {{ tr.download.value !== null ? `Téléchargement de la langue… ${Math.round(tr.download.value * 100)} %` : 'Traduction…' }}
+                  </span>
+                  <span v-else-if="shownTranslation(r.m)!.state === 'error'" class="zk-msg__tr-row">
+                    <v-icon :icon="mdiAlertCircleOutline" size="13" /> {{ shownTranslation(r.m)!.error }}
+                    <button v-if="shownTranslation(r.m)!.retry" type="button" @click="translateMsg(r.m)">Réessayer</button>
+                    <button v-else type="button" @click="delete translations[r.m.seq]">Fermer</button>
+                  </span>
+                  <template v-else>
+                    <span class="zk-msg__tr-text">{{ shownTranslation(r.m)!.text }}</span>
+                    <span class="zk-msg__tr-meta"><v-icon :icon="mdiTranslate" size="12" /> Langue d'origine : {{ langName(shownTranslation(r.m)!.from!) }} · <button type="button" @click="delete translations[r.m.seq]">Voir l'original</button></span>
+                  </template>
+                </div>
                 <span class="zk-msg__meta">
                   <v-icon v-if="r.m.starred && !r.m.deletedAt" :icon="mdiStar" size="12" class="zk-msg__star" aria-label="Favori" />
                   <v-icon v-if="isPinned(r.m)" :icon="mdiPin" size="12" class="zk-msg__pin" aria-label="Épinglé" />
@@ -825,6 +868,22 @@ onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
     </v-menu>
 
     <v-snackbar v-model="copied" :timeout="1800" location="bottom" rounded="lg">Message copié</v-snackbar>
+
+    <v-dialog v-model="trDialog.open" max-width="380">
+      <v-card rounded="lg">
+        <v-card-title class="d-flex align-center px-6 pt-5 pb-2">
+          Traduire dans…
+          <v-spacer />
+          <v-btn :icon="mdiClose" variant="text" size="small" aria-label="Fermer" @click="trDialog.open = false" />
+        </v-card-title>
+        <v-card-text class="px-3 pb-2">
+          <v-list density="compact" class="zk-trlangs">
+            <v-list-item v-for="c in TRANSLATION_LANGS" :key="c" :title="langName(c)" :active="c === tr.target.value" @click="pickTranslationLang(c)" />
+          </v-list>
+        </v-card-text>
+        <p class="zk-muted text-caption px-6 pb-5 mb-0">La traduction se fait sur votre appareil : le texte n'est envoyé à aucun serveur. La première fois, le navigateur télécharge la langue.</p>
+      </v-card>
+    </v-dialog>
 
     <v-dialog v-model="info.open" max-width="420">
       <v-card v-if="info.msg" rounded="lg" class="zk-info">
@@ -1180,6 +1239,13 @@ onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
   &__text { font-size: 0.84rem; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .zk-msg__fwd { display: flex; align-items: center; gap: 4px; font-size: 0.74rem; font-style: italic; opacity: 0.7; margin-bottom: 2px; }
+.zk-msg__tr { margin-top: 6px; padding-top: 6px; border-top: 1px dashed color-mix(in srgb, currentColor 35%, transparent); display: flex; flex-direction: column; gap: 2px; font-size: 0.92em;
+  button { text-decoration: underline; cursor: pointer; }
+  &-row { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.85em; opacity: 0.85; }
+  &-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  &-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 0.78em; opacity: 0.7; }
+}
+.zk-trlangs { max-height: 50vh; overflow: auto; }
 .zk-msg__gone { font-style: italic; opacity: 0.75; display: inline-flex; align-items: center; gap: 6px; }
 .zk-msg__edited { font-style: italic; margin-right: 4px; opacity: 0.8; }
 .zk-replybar {
