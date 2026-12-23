@@ -485,7 +485,7 @@ const menuItems = computed(() => {
 
 // ---------------------------------------------------------------- traduction (sur l'appareil, rien n'est envoyé au serveur)
 const tr = useTranslation()
-interface Translation { state: 'loading' | 'done' | 'error', source: string, text?: string, from?: string, error?: string, retry?: boolean }
+interface Translation { state: 'loading' | 'done' | 'error', source: string, text?: string, from?: string, error?: string, retry?: 'Réessayer' | 'Continuer' }
 const translations = reactive<Record<number, Translation>>({})
 const trDialog = reactive<{ open: boolean, msg: Msg | null }>({ open: false, msg: null })
 /** La traduction n'est montrée que si le message n'a pas été modifié depuis. */
@@ -496,7 +496,7 @@ async function translateMsg(m: Msg, to = tr.target.value) {
     const r = await tr.translate(m.body, to)
     translations[m.seq] = { state: 'done', source: m.body, text: r.text, from: r.from }
   } catch (e) {
-    translations[m.seq] = { state: 'error', source: m.body, error: (e as Error).message, retry: (e as { code?: string }).code === 'failed' }
+    translations[m.seq] = { state: 'error', source: m.body, error: (e as Error).message, retry: (e as { code?: string }).code === 'failed' ? 'Réessayer' : (e as { code?: string }).code === 'gesture' ? 'Continuer' : undefined }
   }
 }
 function pickTranslationLang(code: string) {
@@ -776,7 +776,7 @@ onBeforeUnmount(() => { clearTimeout(readTimer); releaseBlobUrls() })
                   </span>
                   <span v-else-if="shownTranslation(r.m)!.state === 'error'" class="zk-msg__tr-row">
                     <v-icon :icon="mdiAlertCircleOutline" size="13" /> {{ shownTranslation(r.m)!.error }}
-                    <button v-if="shownTranslation(r.m)!.retry" type="button" @click="translateMsg(r.m)">Réessayer</button>
+                    <button v-if="shownTranslation(r.m)!.retry" type="button" @click="translateMsg(r.m)">{{ shownTranslation(r.m)!.retry }}</button>
                     <button v-else type="button" @click="delete translations[r.m.seq]">Fermer</button>
                   </span>
                   <template v-else>

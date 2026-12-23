@@ -14,7 +14,8 @@ interface DetectorCtor { create: (o?: { monitor?: (m: Monitor) => void }) => Pro
 /** Langues proposées (celles que les navigateurs savent traduire en pratique) ; le navigateur dira lesquelles sont réellement disponibles. */
 export const TRANSLATION_LANGS = ['fr', 'en', 'es', 'pt', 'de', 'it', 'nl', 'ar', 'zh', 'ja', 'ko', 'ru', 'tr', 'pl', 'hi'] as const
 
-export type TranslateFailure = 'same-language' | 'unknown-language' | 'unsupported' | 'failed'
+/** « gesture » : le navigateur exige un nouveau clic pour télécharger un modèle de langue (le clic précédent a servi au modèle de détection). */
+export type TranslateFailure = 'same-language' | 'unknown-language' | 'unsupported' | 'gesture' | 'failed'
 export class TranslateError extends Error {
   constructor(public code: TranslateFailure, message: string) { super(message) }
 }
@@ -68,6 +69,9 @@ export function useTranslation() {
       const k = `${from}>${to}`
       let t = translators.get(k)
       if (!t) {
+        // Télécharger un modèle exige un geste récent de l'utilisateur ; la détection de langue a pu consommer celui du clic.
+        if (await T.availability(pair) !== 'available' && !navigator.userActivation?.isActive)
+          throw new TranslateError('gesture', `La traduction ${langName(from)} → ${langName(to)} nécessite un téléchargement : cliquez sur « Continuer ».`)
         t = T.create({ ...pair, monitor })
         t.catch(() => translators.delete(k))
         translators.set(k, t)
@@ -75,7 +79,10 @@ export function useTranslation() {
       return { text: await (await t).translate(text), from }
     } catch (e) {
       if (e instanceof TranslateError) throw e
-      throw new TranslateError('failed', 'La traduction a échoué. Réessayez.')
+      console.error('[traduction]', e)
+      const name = (e as Error).name
+      if (name === 'NotAllowedError') throw new TranslateError('gesture', 'Le navigateur demande un nouveau clic pour télécharger la langue : cliquez sur « Continuer ».')
+      throw new TranslateError('failed', `La traduction a échoué (${name}${(e as Error).message ? ` : ${(e as Error).message.slice(0, 120)}` : ''}).`)
     } finally {
       download.value = null
     }
